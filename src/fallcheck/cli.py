@@ -1,4 +1,4 @@
-# The command line: fallcheck run | replay | report | compare.
+# The command line: fallcheck run | replay | report | compare | inspect.
 from __future__ import annotations
 
 import argparse
@@ -31,6 +31,10 @@ def main(argv=None):
     q.add_argument("--gif", help="also render the replay to this GIF file")
     q.add_argument("--model"); q.add_argument("--policy"); q.add_argument("--obs")
 
+    i = sub.add_parser("inspect", help="read a MuJoCo model and list what the obs.yaml needs; optionally write a starter one")
+    i.add_argument("--model", required=True, help="MuJoCo MJCF .xml file")
+    i.add_argument("--write", help="write a starter obs.yaml to this path (never overwrites an existing file)")
+
     t = sub.add_parser("report", help="rebuild report.md / report.html from runs.jsonl")
     t.add_argument("runs_file")
 
@@ -40,7 +44,7 @@ def main(argv=None):
 
     a = p.parse_args(argv)
     try:
-        return {"run": _run, "replay": _replay, "report": _report, "compare": _compare}[a.cmd](a)
+        return {"run": _run, "replay": _replay, "report": _report, "compare": _compare, "inspect": _inspect}[a.cmd](a)
     except (ValueError, FileNotFoundError, ImportError) as e:   # friendly one-line errors for config mistakes
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -79,6 +83,19 @@ def _compare(a) -> int:
     if a.out:
         with open(a.out, "w") as f:
             f.write(text + "\n")
+    return 0
+
+
+def _inspect(a) -> int:
+    from .inspect_model import describe, inspect_model, starter_yaml
+    info = inspect_model(a.model)
+    print(describe(info))
+    if a.write:
+        if os.path.exists(a.write):
+            raise ValueError(f"{a.write} already exists; choose another name so nothing is overwritten.")
+        with open(a.write, "w") as f:
+            f.write(starter_yaml(info))
+        print(f"\nWrote {a.write}. It is a starting point, not a verified layout.")
     return 0
 
 

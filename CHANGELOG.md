@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `fallcheck inspect --model robot.xml [--write obs.yaml]`: lists the floating base, the joints with exactly one actuator and their default angles, and the control rates that fit the timestep, and writes a starter `obs.yaml` (never overwrites a file). It uses the model's joint order, which may differ from a policy's output order; the README says so.
 - Example for the Unitree Go1 from MuJoCo Menagerie (`examples/go1/`): a setup script that clones the model at a fixed commit (nothing is copied into this repository), `obs.yaml`, a wider-box `obs_wide_box.yaml`, a trained `policy.onnx`, and `run.sh`. Menagerie and Unitree Robotics are credited in the README.
 - **Behaviour change:** the floor-friction condition now applies to every geom that can touch the floor, not only the floor plane. On robots whose feet have higher friction or `priority` than the floor, the old behaviour ignored the condition. Contacts of the other leg geoms now change too, so a `runs.jsonl` written by an earlier version does not replay bit-for-bit. The fall outcomes of the example policy on 300 runs were unchanged, but fall times, tilts and final-state hashes were not, and the README numbers were re-measured.
 - `fallcheck run` now lists only the files that were really written, and says so when no replay GIF was written (`--no-render`, or rendering failed). A stale `worst_fall.gif` from an earlier run is removed.

@@ -221,6 +221,9 @@ fallcheck versions and a hash of the configuration. MuJoCo is pinned to an exact
 
 ### Your policy and your robot
 
+Start with `fallcheck inspect --model my_robot.xml --write obs.yaml`. It reads the model, lists the floating base, the joints that have exactly one actuator and their default angles, and which control rates fit the physics timestep, then writes a *starter* `obs.yaml`. **It lists the joints in the model's order, which may not be your policy's output order.** (On the Go1 the model lists FR, FL, RR, RL while the example policy outputs FL, FR, RL, RR. Run that policy with the starter file unedited and it runs without any error, but the legs get the wrong commands.) Reorder the joints, then check the scales and the action scale against how your policy was trained.
+
+
 - **Model:** any MuJoCo MJCF `.xml` with a floating base (a free joint), a plane for the floor, and one actuator per controlled joint.
 - **Policy:** `.onnx` (onnxruntime), a TorchScript `.pt` (`pip install "fallcheck[torch]"`), or a Python function `module:function`.
 - **Observation terms** it can build: `base_ang_vel`, `projected_gravity`, `joint_pos` (relative to the default stance), `joint_vel`, `last_action`.
