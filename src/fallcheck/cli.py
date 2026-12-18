@@ -1,0 +1,76 @@
+# The command line: fallcheck run | replay | report.
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+from . import __version__
+from .stats import zero_fall_message
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="fallcheck", description="Measure how often a robot policy falls under a declared test box.")
+    p.add_argument("--version", action="version", version=f"fallcheck {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    r = sub.add_parser("run", help="run N episodes and write runs.jsonl, report.md, report.html, worst_fall.gif")
+    r.add_argument("--model", required=True, help="MuJoCo MJCF .xml file")
+    r.add_argument("--policy", required=True, help=".onnx, TorchScript .pt, or module:function")
+    r.add_argument("--obs", required=True, help="YAML with the observation/action layout (and optional test box)")
+    r.add_argument("--runs", type=int, default=300)
+    r.add_argument("--out", default="fallcheck_out", help="output folder")
+    r.add_argument("--seed-sampling", type=int, default=0, help="seed for the sampled conditions")
+    r.add_argument("--seed-sim", type=int, default=0, help="seed for the simulator (initial state noise)")
+    r.add_argument("--seed-policy", type=int, default=0, help="seed for the policy (action noise, if any)")
+    r.add_argument("--workers", type=int, default=None, help="processes (default: all cores)")
+    r.add_argument("--no-render", action="store_true", help="skip the replay GIF")
+
+    q = sub.add_parser("replay", help="re-run one case from runs.jsonl exactly")
+    q.add_argument("runs_file"); q.add_argument("--run", type=int, required=True)
+    q.add_argument("--gif", help="also render the replay to this GIF file")
+    q.add_argument("--model"); q.add_argument("--policy"); q.add_argument("--obs")
+
+    t = sub.add_parser("report", help="rebuild report.md / report.html from runs.jsonl")
+    t.add_argument("runs_file")
+
+    a = p.parse_args(argv)
+    try:
+        return {"run": _run, "replay": _replay, "report": _report}[a.cmd](a)
+    except (ValueError, FileNotFoundError, ImportError) as e:   # friendly one-line errors for config mistakes
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+
+
+def _run(a) -> int:
+    from .runner import check
+    res = check(a.model, a.policy, a.obs, runs=a.runs, out_dir=a.out, seed_sampling=a.seed_sampling,
+                seed_sim=a.seed_sim, seed_policy=a.seed_policy, workers=a.workers, render=not a.no_render)
+    lo, hi = res.interval
+    print(f"\n{res.falls} falls in {res.n} runs = {100 * res.rate:.1f}%   (95% Wilson interval {100 * lo:.1f}% to {100 * hi:.1f}%)")
+    if res.falls == 0:
+        print(zero_fall_message(res.n))
+    print("This is a measured rate inside the declared test box, in simulation. It is not a safety proof.")
+    print(f"Wrote {os.path.join(a.out, 'report.html')} (and report.md, runs.jsonl, worst_fall.gif)")
+    return 0
+
+
+def _replay(a) -> int:
+    from .replay import replay_case
+    res, same = replay_case(a.runs_file, a.run, a.model, a.policy, a.obs, a.gif)
+    print(f"run {a.run}: fell={res.fell} fall_time={res.fall_time} max_tilt={res.max_tilt_deg:.2f} deg "
+          f"delivered_impulse={res.delivered_impulse:.4f} N*s (requested {res.requested_impulse:.4f})")
+    print("reproduced exactly: " + ("YES (bit for bit)" if same else "NO - results differ from runs.jsonl "
+          "(different MuJoCo/onnxruntime version, machine, or changed files?)"))
+    return 0 if same else 1
+
+
+def _report(a) -> int:
+    from .report import regenerate
+    out = regenerate(a.runs_file)
+    print(f"Wrote {os.path.join(out, 'report.md')} and report.html")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

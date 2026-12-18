@@ -1,0 +1,51 @@
+# Observation + action layout for examples/quadruped.xml, and (optionally) the test box.
+# The policy sees the observation terms below IN THIS ORDER, each multiplied by its scale.
+# If your training code used a different order or different scales, change them here to match.
+
+robot:
+  base_body: torso          # the body with the free joint (its tilt and height decide a fall)
+  init_height: 0.25         # metres above the ground at the start of every episode
+
+observation:
+  - {term: base_ang_vel,      scale: 0.25}   # 3: body angular velocity in the body frame (rad/s)
+  - {term: projected_gravity, scale: 1.0}    # 3: world "down" direction seen from the body (unit vector)
+  - {term: joint_pos,         scale: 1.0}    # n: joint angle minus default stance (rad)
+  - {term: joint_vel,         scale: 0.05}   # n: joint velocity (rad/s)
+  - {term: last_action,       scale: 1.0}    # n: the previous policy output
+
+action:
+  scale: 0.25               # joint target = default angle + scale * action   (radians)
+  joints:                   # policy output order, and the default stance angle of each joint (rad)
+    FL_hip_joint: 0.0
+    FL_thigh_joint: 0.8
+    FL_calf_joint: -1.5
+    FR_hip_joint: 0.0
+    FR_thigh_joint: 0.8
+    FR_calf_joint: -1.5
+    RL_hip_joint: 0.0
+    RL_thigh_joint: 0.8
+    RL_calf_joint: -1.5
+    RR_hip_joint: 0.0
+    RR_thigh_joint: 0.8
+    RR_calf_joint: -1.5
+
+control:
+  rate_hz: 50               # the policy acts 50 times per second; physics runs at the model's timestep
+
+# --- everything below is optional; these are the defaults ---
+fall:
+  tilt_deg: 35.0            # torso tilt (away from the ground normal) beyond this counts as down...
+  min_height: 0.12          # ...or torso height (m above ground) below this (robot specific!)
+  grace_s: 0.3              # ...if it lasts at least this long
+episode:
+  duration_s: 5.0
+push:
+  window_s: 0.05            # the push force is held for about this long
+box:                        # each condition is sampled uniformly in [low, high]
+  push_impulse: [0.0, 5.0]          # N*s (requested)
+  push_yaw_deg: [0.0, 360.0]
+  push_time: [0.5, 1.5]             # s
+  slope_deg: [0.0, 10.0]
+  payload_kg: [0.0, 2.0]
+  friction: [0.5, 1.0]
+  motor_weakness_pct: [0.0, 15.0]

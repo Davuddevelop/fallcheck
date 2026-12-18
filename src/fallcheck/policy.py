@@ -1,0 +1,88 @@
+# Loads a policy (ONNX, TorchScript, or a Python function) behind one interface: policy(obs) -> action.
+from __future__ import annotations
+
+import hashlib
+import importlib
+import os
+import sys
+
+import numpy as np
+
+from .config import Config
+
+
+class OnnxPolicy:
+    def __init__(self, path: str):
+        import onnxruntime as ort
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 1          # single thread: same numbers every time, and workers don't fight
+        opts.inter_op_num_threads = 1
+        self.session = ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
+        inp, out = self.session.get_inputs()[0], self.session.get_outputs()[0]
+        self.name = inp.name
+        self.in_dim = inp.shape[-1] if isinstance(inp.shape[-1], int) else None
+        self.out_dim = out.shape[-1] if isinstance(out.shape[-1], int) else None
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        return self.session.run(None, {self.name: obs[None, :].astype(np.float32)})[0][0]
+
+
+class TorchPolicy:
+    def __init__(self, path: str):
+        try:
+            import torch
+        except ImportError as e:
+            raise ImportError("TorchScript policies need PyTorch: pip install 'fallcheck[torch]'") from e
+        self.torch = torch
+        torch.set_num_threads(1)
+        try:
+            self.model = torch.jit.load(path, map_location="cpu").eval()
+        except Exception as e:
+            raise ValueError(f"{path} is not a TorchScript file ({e}). Export with torch.jit.script/trace "
+                             f"and torch.jit.save, or export to ONNX.") from e
+        self.in_dim = self.out_dim = None      # not known without running it
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        with self.torch.no_grad():
+            x = self.torch.from_numpy(obs[None, :].astype(np.float32))
+            return self.model(x)[0].numpy()
+
+
+class CallablePolicy:
+    """`module:function`, for example `my_policies:stand`. The function takes a float32 vector, returns a vector."""
+    def __init__(self, spec: str):
+        module, _, func = spec.partition(":")
+        sys.path.insert(0, os.getcwd())
+        self.fn = getattr(importlib.import_module(module), func)
+        self.in_dim = self.out_dim = None
+
+    def __call__(self, obs: np.ndarray) -> np.ndarray:
+        return np.asarray(self.fn(obs))
+
+
+def load_policy(spec: str):
+    if ":" in spec and not os.path.exists(spec) and not spec.lower().endswith((".onnx", ".pt", ".pth")):
+        return CallablePolicy(spec)
+    if not os.path.exists(spec):
+        raise FileNotFoundError(f"Policy file not found: {spec}")
+    if spec.lower().endswith(".onnx"):
+        return OnnxPolicy(spec)
+    if spec.lower().endswith((".pt", ".pth")):
+        return TorchPolicy(spec)
+    raise ValueError(f"Don't know how to load '{spec}'. Use .onnx, .pt/.pth (TorchScript) or module:function.")
+
+
+def check_policy_sizes(policy, cfg: Config):
+    """Fail early, in plain words, when the policy and the observation/action layout disagree."""
+    if policy.in_dim is not None and policy.in_dim != cfg.obs_dim:
+        raise ValueError(
+            f"Size mismatch: the policy expects {policy.in_dim} inputs, but your observation layout builds "
+            f"{cfg.obs_dim}:\n  {cfg.describe_obs()}\nCheck the observation list (terms, order, number of joints).")
+    if policy.out_dim is not None and policy.out_dim != cfg.n_actions:
+        raise ValueError(f"Size mismatch: the policy outputs {policy.out_dim} values, but action.joints lists "
+                         f"{cfg.n_actions} joints.")
+
+
+def file_hash(path: str) -> str:
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()[:12]

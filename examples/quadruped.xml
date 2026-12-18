@@ -1,0 +1,101 @@
+<!-- A small quadruped (about 4 kg) written from scratch for fallcheck's example. Not a copy of any real robot.
+     Design note: it has soft joints (low kp), light legs and a narrow stance ON PURPOSE. A stiff, wide,
+     heavy version of this robot never falls inside the default test box, which makes a boring demo.
+     12 joints: per leg a hip swing sideways (hip), a thigh and a knee (calf).
+     Position actuators are the PD controller: torque = kp*(target - angle) - kv*velocity, clipped. -->
+<mujoco model="fallcheck_quadruped">
+  <compiler angle="radian"/>
+  <option timestep="0.002" integrator="implicitfast"/>
+
+  <default>
+    <!-- every robot geom collides with the floor but not with other robot parts -->
+    <geom contype="1" conaffinity="0" condim="3"/>
+    <joint damping="0.05" armature="0.01"/>
+    <position kp="8" kv="0.3" forcerange="-6 6" ctrllimited="true"/>
+  </default>
+
+  <worldbody>
+    <!-- floor friction is overwritten per run; foot friction (0.4) is kept BELOW the lowest floor
+         value (0.5) because MuJoCo uses the larger of the two friction values in a contact -->
+    <geom name="floor" type="plane" size="20 20 0.1" pos="0 0 0" contype="1" conaffinity="1" friction="1 0.005 0.0001"/>
+    <light pos="0 0 3" dir="0 0 -1"/>
+
+    <body name="torso" pos="0 0 0.30">
+      <freejoint name="root"/>
+      <geom name="torso_box" type="box" size="0.20 0.07 0.04" mass="2.0" rgba="0.2 0.4 0.8 1"/>
+      <geom name="nose" type="sphere" size="0.025" pos="0.21 0 0.01" mass="0.01" rgba="1 0.6 0.1 1"/>
+
+      <!-- front-left -->
+      <body name="FL_hip" pos="0.17 0.06 0">
+        <joint name="FL_hip_joint" axis="1 0 0" range="-0.5 0.5"/>
+        <geom type="capsule" fromto="0 0 0 0 0.04 0" size="0.022" mass="0.2" rgba="0.3 0.3 0.3 1"/>
+        <body name="FL_thigh" pos="0 0.04 0">
+          <joint name="FL_thigh_joint" axis="0 1 0" range="-1.0 2.0"/>
+          <geom type="capsule" fromto="0 0 0 0 0 -0.15" size="0.02" mass="0.25" rgba="0.5 0.5 0.5 1"/>
+          <body name="FL_calf" pos="0 0 -0.15">
+            <joint name="FL_calf_joint" axis="0 1 0" range="-2.7 -0.4"/>
+            <geom type="capsule" fromto="0 0 0 0 0 -0.15" size="0.015" mass="0.1" rgba="0.5 0.5 0.5 1"/>
+            <geom name="FL_foot" type="sphere" pos="0 0 -0.15" size="0.02" mass="0.025" friction="0.4 0.005 0.0001" rgba="0.1 0.1 0.1 1"/>
+          </body>
+        </body>
+      </body>
+      <!-- front-right -->
+      <body name="FR_hip" pos="0.17 -0.06 0">
+        <joint name="FR_hip_joint" axis="1 0 0" range="-0.5 0.5"/>
+        <geom type="capsule" fromto="0 0 0 0 -0.04 0" size="0.022" mass="0.2" rgba="0.3 0.3 0.3 1"/>
+        <body name="FR_thigh" pos="0 -0.04 0">
+          <joint name="FR_thigh_joint" axis="0 1 0" range="-1.0 2.0"/>
+          <geom type="capsule" fromto="0 0 0 0 0 -0.15" size="0.02" mass="0.25" rgba="0.5 0.5 0.5 1"/>
+          <body name="FR_calf" pos="0 0 -0.15">
+            <joint name="FR_calf_joint" axis="0 1 0" range="-2.7 -0.4"/>
+            <geom type="capsule" fromto="0 0 0 0 0 -0.15" size="0.015" mass="0.1" rgba="0.5 0.5 0.5 1"/>
+            <geom name="FR_foot" type="sphere" pos="0 0 -0.15" size="0.02" mass="0.025" friction="0.4 0.005 0.0001" rgba="0.1 0.1 0.1 1"/>
+          </body>
+        </body>
+      </body>
+      <!-- rear-left -->
+      <body name="RL_hip" pos="-0.17 0.06 0">
+        <joint name="RL_hip_joint" axis="1 0 0" range="-0.5 0.5"/>
+        <geom type="capsule" fromto="0 0 0 0 0.04 0" size="0.022" mass="0.2" rgba="0.3 0.3 0.3 1"/>
+        <body name="RL_thigh" pos="0 0.04 0">
+          <joint name="RL_thigh_joint" axis="0 1 0" range="-1.0 2.0"/>
+          <geom type="capsule" fromto="0 0 0 0 0 -0.15" size="0.02" mass="0.25" rgba="0.5 0.5 0.5 1"/>
+          <body name="RL_calf" pos="0 0 -0.15">
+            <joint name="RL_calf_joint" axis="0 1 0" range="-2.7 -0.4"/>
+            <geom type="capsule" fromto="0 0 0 0 0 -0.15" size="0.015" mass="0.1" rgba="0.5 0.5 0.5 1"/>
+            <geom name="RL_foot" type="sphere" pos="0 0 -0.15" size="0.02" mass="0.025" friction="0.4 0.005 0.0001" rgba="0.1 0.1 0.1 1"/>
+          </body>
+        </body>
+      </body>
+      <!-- rear-right -->
+      <body name="RR_hip" pos="-0.17 -0.06 0">
+        <joint name="RR_hip_joint" axis="1 0 0" range="-0.5 0.5"/>
+        <geom type="capsule" fromto="0 0 0 0 -0.04 0" size="0.022" mass="0.2" rgba="0.3 0.3 0.3 1"/>
+        <body name="RR_thigh" pos="0 -0.04 0">
+          <joint name="RR_thigh_joint" axis="0 1 0" range="-1.0 2.0"/>
+          <geom type="capsule" fromto="0 0 0 0 0 -0.15" size="0.02" mass="0.25" rgba="0.5 0.5 0.5 1"/>
+          <body name="RR_calf" pos="0 0 -0.15">
+            <joint name="RR_calf_joint" axis="0 1 0" range="-2.7 -0.4"/>
+            <geom type="capsule" fromto="0 0 0 0 0 -0.15" size="0.015" mass="0.1" rgba="0.5 0.5 0.5 1"/>
+            <geom name="RR_foot" type="sphere" pos="0 0 -0.15" size="0.02" mass="0.025" friction="0.4 0.005 0.0001" rgba="0.1 0.1 0.1 1"/>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <position name="FL_hip" joint="FL_hip_joint" ctrlrange="-0.5 0.5"/>
+    <position name="FL_thigh" joint="FL_thigh_joint" ctrlrange="-1.0 2.0"/>
+    <position name="FL_calf" joint="FL_calf_joint" ctrlrange="-2.7 -0.4"/>
+    <position name="FR_hip" joint="FR_hip_joint" ctrlrange="-0.5 0.5"/>
+    <position name="FR_thigh" joint="FR_thigh_joint" ctrlrange="-1.0 2.0"/>
+    <position name="FR_calf" joint="FR_calf_joint" ctrlrange="-2.7 -0.4"/>
+    <position name="RL_hip" joint="RL_hip_joint" ctrlrange="-0.5 0.5"/>
+    <position name="RL_thigh" joint="RL_thigh_joint" ctrlrange="-1.0 2.0"/>
+    <position name="RL_calf" joint="RL_calf_joint" ctrlrange="-2.7 -0.4"/>
+    <position name="RR_hip" joint="RR_hip_joint" ctrlrange="-0.5 0.5"/>
+    <position name="RR_thigh" joint="RR_thigh_joint" ctrlrange="-1.0 2.0"/>
+    <position name="RR_calf" joint="RR_calf_joint" ctrlrange="-2.7 -0.4"/>
+  </actuator>
+</mujoco>

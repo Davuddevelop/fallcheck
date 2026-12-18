@@ -1,0 +1,131 @@
+# Reads the YAML file that describes the observation, the action and the test box, and checks it.
+# Typos in a config are a classic silent bug, so unknown keys are errors, not ignored.
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from dataclasses import dataclass, field
+
+import yaml
+
+# Observation terms fallcheck knows how to build, and their size. "n" = number of action joints.
+KNOWN_TERMS = {"base_ang_vel": 3, "projected_gravity": 3, "joint_pos": "n", "joint_vel": "n", "last_action": "n"}
+
+# The conditions the test box varies, in a fixed order (the order is part of the sampling seed logic).
+CONDITIONS = ("push_impulse", "push_yaw_deg", "push_time", "slope_deg",
+              "payload_kg", "friction", "motor_weakness_pct")
+
+# Everything optional has a default here. These are the numbers from the README.
+DEFAULTS = {
+    "robot": {"base_body": "torso", "init_height": 0.25},
+    "control": {"rate_hz": 50},
+    "box": {                                   # each condition is sampled uniformly in [lo, hi]
+        "push_impulse": [0.0, 5.0],            # N*s, the REQUESTED impulse
+        "push_yaw_deg": [0.0, 360.0],          # direction of the push, degrees around vertical
+        "push_time": [0.5, 1.5],               # s, when the push starts
+        "slope_deg": [0.0, 10.0],              # ground slope
+        "payload_kg": [0.0, 2.0],              # extra mass on the torso
+        "friction": [0.5, 1.0],                # floor sliding friction coefficient
+        "motor_weakness_pct": [0.0, 15.0],     # % of motor torque lost
+    },
+    "push": {"window_s": 0.05},                # the push is a force held for about this long
+    "fall": {"tilt_deg": 35.0, "min_height": 0.12, "grace_s": 0.3},
+    "episode": {"duration_s": 5.0},
+    "noise": {"init_joint_rad": 0.02, "policy_action_std": 0.0},
+}
+REQUIRED = ("observation", "action")
+
+
+@dataclass
+class Config:
+    base_body: str
+    init_height: float
+    obs_terms: list                 # [(name, scale), ...] in the order the policy expects
+    joint_names: list               # action joints, in policy output order
+    default_pos: list               # default stance angle for each joint (rad)
+    action_scale: float             # target = default + action_scale * action (rad)
+    rate_hz: float
+    box: dict
+    push_window_s: float
+    fall_tilt_deg: float
+    fall_min_height: float
+    fall_grace_s: float
+    duration_s: float
+    init_noise_rad: float
+    policy_noise_std: float
+    resolved: dict = field(repr=False, default_factory=dict)   # the full merged settings
+    hash: str = ""                                              # short fingerprint of `resolved`
+
+    @property
+    def n_actions(self) -> int:
+        return len(self.joint_names)
+
+    @property
+    def obs_dim(self) -> int:
+        return sum(KNOWN_TERMS[n] if isinstance(KNOWN_TERMS[n], int) else self.n_actions
+                   for n, _ in self.obs_terms)
+
+    def describe_obs(self) -> str:
+        parts = [f"{n}({KNOWN_TERMS[n] if isinstance(KNOWN_TERMS[n], int) else self.n_actions})"
+                 for n, _ in self.obs_terms]
+        return " + ".join(parts) + f" = {self.obs_dim}"
+
+
+def _merge(base: dict, extra: dict, path: str = "") -> dict:
+    """Overlay `extra` on `base`; unknown keys are an error with a helpful message."""
+    out = copy.deepcopy(base)
+    for k, v in extra.items():
+        if k not in base:
+            raise ValueError(f"Unknown setting '{path}{k}'. Valid here: {sorted(base)}")
+        out[k] = _merge(base[k], v, f"{path}{k}.") if isinstance(base[k], dict) and isinstance(v, dict) else v
+    return out
+
+
+def load_config(path: str) -> Config:
+    with open(path) as f:
+        raw = yaml.safe_load(f) or {}
+    for key in REQUIRED:
+        if key not in raw:
+            raise ValueError(f"{path}: missing required section '{key}'")
+    user = {k: v for k, v in raw.items() if k not in REQUIRED}
+    cfg = _merge(DEFAULTS, user)
+
+    # --- observation layout ---
+    terms = []
+    for item in raw["observation"]:
+        name = item.get("term") if isinstance(item, dict) else None
+        if name not in KNOWN_TERMS:
+            raise ValueError(f"{path}: unknown observation term {name!r}. Known: {sorted(KNOWN_TERMS)}")
+        extra = set(item) - {"term", "scale"}
+        if extra:
+            raise ValueError(f"{path}: observation term '{name}' has unknown keys {sorted(extra)}")
+        terms.append((name, float(item.get("scale", 1.0))))
+
+    # --- action layout ---
+    act = raw["action"]
+    if set(act) - {"scale", "joints"}:
+        raise ValueError(f"{path}: 'action' may only contain 'scale' and 'joints'")
+    joints = act["joints"]                      # mapping: joint name -> default angle
+    if not isinstance(joints, dict) or not joints:
+        raise ValueError(f"{path}: action.joints must map each joint name to its default angle")
+
+    # --- the test box ---
+    for name, rng in cfg["box"].items():
+        if len(rng) != 2 or rng[0] > rng[1]:
+            raise ValueError(f"{path}: box.{name} must be [low, high] with low <= high, got {rng}")
+
+    resolved = {**cfg, "observation": [{"term": n, "scale": s} for n, s in terms],
+                "action": {"scale": float(act["scale"]), "joints": dict(joints)}}
+    digest = hashlib.sha256(json.dumps(resolved, sort_keys=True).encode()).hexdigest()[:12]
+    return Config(
+        base_body=cfg["robot"]["base_body"], init_height=float(cfg["robot"]["init_height"]),
+        obs_terms=terms, joint_names=list(joints), default_pos=[float(v) for v in joints.values()],
+        action_scale=float(act["scale"]), rate_hz=float(cfg["control"]["rate_hz"]),
+        box={k: (float(v[0]), float(v[1])) for k, v in cfg["box"].items()},
+        push_window_s=float(cfg["push"]["window_s"]),
+        fall_tilt_deg=float(cfg["fall"]["tilt_deg"]), fall_min_height=float(cfg["fall"]["min_height"]),
+        fall_grace_s=float(cfg["fall"]["grace_s"]), duration_s=float(cfg["episode"]["duration_s"]),
+        init_noise_rad=float(cfg["noise"]["init_joint_rad"]),
+        policy_noise_std=float(cfg["noise"]["policy_action_std"]),
+        resolved=resolved, hash=digest)

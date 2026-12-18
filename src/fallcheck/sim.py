@@ -1,0 +1,201 @@
+# The simulator side: one robot in MuJoCo, one episode at a time, with the test conditions applied.
+# Also the push model (requested vs delivered impulse) and the fall rule.
+from __future__ import annotations
+
+import hashlib
+import math
+from dataclasses import dataclass
+
+import mujoco
+import numpy as np
+
+from .config import Config
+from .sampling import Conditions
+
+GRAVITY_DIR = np.array([0.0, 0.0, -1.0])
+
+
+@dataclass
+class RunResult:
+    fell: bool
+    fall_time: float | None      # seconds when the confirmed fall began
+    max_tilt_deg: float
+    requested_impulse: float     # N*s the user asked for
+    delivered_impulse: float     # N*s the simulator actually applied
+    steps: int
+    final_hash: str              # fingerprint of the final state, for bit-for-bit replay checks
+
+
+class Env:
+    """Wraps one MuJoCo model. `reset` applies the conditions, `step` advances one control step."""
+
+    def __init__(self, model_path: str, cfg: Config):
+        self.cfg = cfg
+        m = self.model = mujoco.MjModel.from_xml_path(model_path)
+        self.data = mujoco.MjData(m)
+        self._find_ids()
+        # How many physics steps fit into one policy step (must be a whole number).
+        ratio = (1.0 / cfg.rate_hz) / m.opt.timestep
+        self.substeps = round(ratio)
+        if self.substeps < 1 or abs(ratio - self.substeps) > 1e-6:
+            raise ValueError(f"control rate {cfg.rate_hz} Hz is not a whole multiple of the physics timestep "
+                             f"{m.opt.timestep} s (ratio {ratio:.4f}). Change control.rate_hz or the model timestep.")
+        self.dt = self.substeps * m.opt.timestep           # length of one control step, seconds
+        self.n_steps = round(cfg.duration_s / self.dt)
+        self.grace_steps = max(1, round(cfg.fall_grace_s / self.dt))
+        # Remember the original model numbers; every reset starts from them, then applies the conditions.
+        names = ("body_mass", "body_inertia", "geom_friction", "geom_quat",
+                 "actuator_gainprm", "actuator_biasprm", "actuator_forcerange")
+        self._orig = {n: getattr(m, n).copy() for n in names}
+        self.default = np.array(cfg.default_pos)
+        self.last_action = np.zeros(cfg.n_actions)
+
+    # ---------- setup helpers ----------
+    def _find_ids(self):
+        m, cfg = self.model, self.cfg
+        self.base = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, cfg.base_body)
+        if self.base < 0:
+            raise ValueError(f"Model has no body called '{cfg.base_body}' (robot.base_body in the YAML).")
+        jid = m.body_jntadr[self.base]
+        if m.body_jntnum[self.base] != 1 or m.jnt_type[jid] != mujoco.mjtJoint.mjJNT_FREE:
+            raise ValueError(f"Body '{cfg.base_body}' must have exactly one free joint (a floating base).")
+        self.base_qpos = m.jnt_qposadr[jid]                # 7 numbers: x y z + quaternion
+        self.base_dof = m.jnt_dofadr[jid]                  # 6 numbers: linear vel, then angular vel
+        self.qadr, self.dadr, self.act = [], [], []
+        for name in cfg.joint_names:
+            j = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, name)
+            if j < 0:
+                raise ValueError(f"Joint '{name}' (action.joints in the YAML) is not in the model.")
+            acts = [a for a in range(m.nu) if m.actuator_trnid[a, 0] == j]
+            if len(acts) != 1:
+                raise ValueError(f"Joint '{name}' needs exactly one actuator, found {len(acts)}.")
+            self.qadr.append(m.jnt_qposadr[j]); self.dadr.append(m.jnt_dofadr[j]); self.act.append(acts[0])
+        planes = [g for g in range(m.ngeom) if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_PLANE]
+        if not planes:
+            raise ValueError("Model needs a plane geom as the floor.")
+        self.floor = planes[0]
+        self.qadr, self.dadr, self.act = map(np.array, (self.qadr, self.dadr, self.act))
+
+    # ---------- the test box applied to the model ----------
+    def _apply_conditions(self, c: Conditions):
+        m, o = self.model, self._orig
+        # Floor friction (sliding). Foot friction in the MJCF is lower than the box range, so this one wins.
+        m.geom_friction[:] = o["geom_friction"]
+        m.geom_friction[self.floor, 0] = c.friction
+        # Slope: tilt the floor plane about the world Y axis; the robot starts aligned with it.
+        a = math.radians(c.slope_deg)
+        m.geom_quat[:] = o["geom_quat"]
+        m.geom_quat[self.floor] = [math.cos(a / 2), 0.0, math.sin(a / 2), 0.0]
+        # Payload: extra mass on the torso; inertia scaled by the same ratio (a simple approximation).
+        m.body_mass[:] = o["body_mass"]
+        m.body_inertia[:] = o["body_inertia"]
+        ratio = (o["body_mass"][self.base] + c.payload_kg) / o["body_mass"][self.base]
+        m.body_mass[self.base] *= ratio
+        m.body_inertia[self.base] *= ratio
+        # Motor weakness: every actuator output (gain, damping, torque limit) is multiplied by (1 - loss).
+        s = 1.0 - c.motor_weakness_pct / 100.0
+        m.actuator_gainprm[:] = o["actuator_gainprm"]; m.actuator_gainprm[:, 0] *= s
+        m.actuator_biasprm[:] = o["actuator_biasprm"]; m.actuator_biasprm[:, 1:3] *= s
+        m.actuator_forcerange[:] = o["actuator_forcerange"] * s
+        self.normal = np.array([math.sin(a), 0.0, math.cos(a)])  # ground "up" direction
+
+    # ---------- episode control ----------
+    def reset(self, c: Conditions, sim_seed: int) -> np.ndarray:
+        self.cond = c
+        self._apply_conditions(c)
+        m, d, cfg = self.model, self.data, self.cfg
+        mujoco.mj_resetData(m, d)
+        rng = np.random.default_rng(sim_seed)              # the simulator's own random stream
+        q = self.default + rng.uniform(-cfg.init_noise_rad, cfg.init_noise_rad, cfg.n_actions)
+        a = math.radians(c.slope_deg)
+        d.qpos[self.base_qpos:self.base_qpos + 3] = cfg.init_height * self.normal
+        d.qpos[self.base_qpos + 3:self.base_qpos + 7] = [math.cos(a / 2), 0.0, math.sin(a / 2), 0.0]
+        d.qpos[self.qadr] = q
+        d.ctrl[self.act] = self.default
+        mujoco.mj_forward(m, d)
+        self.k = 0                                         # control steps taken so far
+        self.last_action = np.zeros(cfg.n_actions)
+        # The push: a world-horizontal force held constant during each control step in which it is "on".
+        yaw = math.radians(c.push_yaw_deg)
+        self.push_dir = np.array([math.cos(yaw), math.sin(yaw), 0.0])
+        self.push_force = c.push_impulse / cfg.push_window_s   # N, so force * window = requested impulse
+        self.delivered = 0.0
+        return self.observe()
+
+    def observe(self) -> np.ndarray:
+        d = self.data
+        R = d.xmat[self.base].reshape(3, 3)                # body -> world rotation
+        parts = {
+            "base_ang_vel": d.qvel[self.base_dof + 3:self.base_dof + 6],   # already in the body frame
+            "projected_gravity": R.T @ GRAVITY_DIR,                          # world down, seen from the body
+            "joint_pos": d.qpos[self.qadr] - self.default,
+            "joint_vel": d.qvel[self.dadr],
+            "last_action": self.last_action,
+        }
+        return np.concatenate([parts[n] * s for n, s in self.cfg.obs_terms]).astype(np.float32)
+
+    def step(self, action: np.ndarray) -> np.ndarray:
+        d, cfg = self.data, self.cfg
+        self.last_action = np.asarray(action, dtype=np.float64)
+        d.ctrl[self.act] = self.default + cfg.action_scale * self.last_action
+        # Is the push on? Decided ONCE per control step, from the time this step starts.
+        # So the delivered impulse is (number of "on" steps) * dt * force, not exactly the request.
+        t = self.k * self.dt
+        on = self.cond.push_time <= t < self.cond.push_time + cfg.push_window_s
+        d.xfrc_applied[self.base, :3] = self.push_force * self.push_dir if on else 0.0
+        if on:
+            self.delivered += self.push_force * self.dt
+        for _ in range(self.substeps):
+            mujoco.mj_step(self.model, d)
+        self.k += 1
+        return self.observe()
+
+    # ---------- the fall rule ----------
+    def tilt_deg(self) -> float:
+        up = self.data.xmat[self.base].reshape(3, 3)[:, 2]          # torso's own "up" axis in the world
+        return math.degrees(math.acos(float(np.clip(up @ self.normal, -1.0, 1.0))))
+
+    def height(self) -> float:
+        """Torso height above the (possibly sloped) ground, measured along the ground normal."""
+        return float(self.data.xpos[self.base] @ self.normal)
+
+    def is_down(self) -> bool:
+        return self.tilt_deg() > self.cfg.fall_tilt_deg or self.height() < self.cfg.fall_min_height
+
+    def state_hash(self) -> str:
+        return hashlib.sha256(self.data.qpos.tobytes()).hexdigest()[:16]
+
+
+def run_episode(env: Env, policy, c: Conditions, sim_seed: int, policy_seed: int,
+                on_step=None) -> RunResult:
+    """Run one episode. `policy(obs) -> action`. `on_step(env)` is called after every control step
+    (the replay uses it to draw frames). Stops early once a fall has lasted the grace period."""
+    cfg = env.cfg
+    obs = env.reset(c, sim_seed)
+    rng = np.random.default_rng(policy_seed)                # the policy's own random stream
+    down_since = None                                       # step index where the current "down" streak began
+    fall_step, max_tilt = None, 0.0
+    for i in range(env.n_steps):
+        action = np.asarray(policy(obs), dtype=np.float64)
+        if action.shape != (cfg.n_actions,):
+            raise ValueError(f"Policy returned {action.shape}, expected ({cfg.n_actions},) "
+                             f"(one value per joint in action.joints).")
+        if cfg.policy_noise_std > 0:
+            action = action + rng.normal(0.0, cfg.policy_noise_std, action.shape)
+        obs = env.step(action)
+        max_tilt = max(max_tilt, env.tilt_deg())
+        if on_step is not None:
+            on_step(env)
+        if env.is_down():
+            if down_since is None:
+                down_since = i
+            if i - down_since + 1 >= env.grace_steps:       # down for the whole grace period: a real fall
+                fall_step = down_since
+                break
+        else:
+            down_since = None
+    return RunResult(
+        fell=fall_step is not None,
+        fall_time=None if fall_step is None else (fall_step + 1) * env.dt,   # time at the end of the first "down" step
+        max_tilt_deg=max_tilt, requested_impulse=c.push_impulse, delivered_impulse=env.delivered,
+        steps=env.k, final_hash=env.state_hash())

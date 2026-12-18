@@ -1,0 +1,179 @@
+# fallcheck
+
+**Push, tilt and load a simulated robot hundreds of times, and find out how often it falls, with an honest 95% interval and a replay of the worst fall.**
+
+![A quadruped being pushed and falling over, with the test conditions printed on the frame](docs/worst_fall.gif)
+
+*The fastest fall out of 300 runs of the example policy. Conditions are drawn on the frame.*
+
+## Why
+
+You can't unit-test a neural network. A robot policy can walk or stand perfectly in every run you tried and still fall over
+from one push it never saw. Looking at a few videos won't show you that. Counting does: run it hundreds of times under
+conditions spread evenly over a range you declare, and see how often it ends up on the floor.
+
+fallcheck does that for MuJoCo robots and tells you how sure you can be of the count.
+
+## Quickstart (3 commands)
+
+```
+git clone https://github.com/Davuddevelop/fallcheck && cd fallcheck
+pip install -e .
+bash examples/quickstart.sh
+```
+
+That checks a pre-trained policy on an example quadruped (300 runs, a few seconds), then opens the report.
+(Once the package is on PyPI, `pip install fallcheck` works too; the examples live in this repository.)
+
+On a headless Linux machine, rendering the replay needs OpenGL libraries: `sudo apt install libegl1 libgl1-mesa-dri`.
+If rendering is unavailable, fallcheck still writes all the numbers and just skips the GIF.
+
+Use it on your own robot:
+
+```
+fallcheck run --model my_robot.xml --policy policy.onnx --obs obs.yaml --runs 300
+fallcheck replay fallcheck_out/runs.jsonl --run 42
+fallcheck report fallcheck_out/runs.jsonl
+```
+
+or from Python:
+
+```python
+from fallcheck import check
+result = check("my_robot.xml", "policy.onnx", "obs.yaml", runs=300)
+print(result.falls, result.n, result.interval)
+```
+
+(If you call `check` from a script, put it under `if __name__ == "__main__":`, because it starts worker processes.)
+
+## Example output
+
+This is the real output of `bash examples/quickstart.sh` on the example robot and the shipped policy (4 CPU cores):
+
+```
+33 falls in 300 runs = 11.0%   (95% Wilson interval 7.9% to 15.0%)
+This is a measured rate inside the declared test box, in simulation. It is not a safety proof.
+Wrote fallcheck_out/report.html (and report.md, runs.jsonl, worst_fall.gif)
+```
+
+The 300 runs took about 5 seconds. The report breaks the falls down by condition. For the push impulse that you request:
+
+| requested push (N·s) | runs | falls | rate | 95% interval |
+|---|---|---|---|---|
+| 0.00 to 1.25 | 73 | 0 | 0.0% | 0.0% to 5.0% |
+| 1.25 to 2.50 | 65 | 0 | 0.0% | 0.0% to 5.6% |
+| 2.50 to 3.75 | 84 | 10 | 11.9% | 6.6% to 20.5% |
+| 3.75 to 5.00 | 78 | 23 | 29.5% | 20.5% to 40.4% |
+
+And it saves the fastest fall as a GIF (the one above): run 70, which fell 0.78 s into the episode, with a push of 4.14 N·s
+requested (4.97 delivered) and a 5.4 degree slope. `fallcheck replay runs.jsonl --run 70` runs exactly that case again.
+
+### What this example teaches, honestly
+
+The example policy was trained (`examples/train_ppo.py`, 10 minutes of CPU) on a *gentler* box than fallcheck's default one:
+pushes up to 3 N·s instead of 5, slopes up to 5 instead of 10 degrees, and so on. Three real measurements, 300 runs each, same seeds:
+
+| | trained box (`obs_training_box.yaml`) | default box (`obs.yaml`) |
+|---|---|---|
+| shipped PPO policy | 2 falls = 0.7% (0.2% to 2.4%) | 33 falls = 11.0% (7.9% to 15.0%) |
+| "do nothing" policy (`examples/policies.py:zero`) | 2 falls = 0.7% (0.2% to 2.4%) | 30 falls = 10.0% (7.1% to 13.9%) |
+
+- **The policy looks fine where it trained and falls about one run in nine in the wider box.** That is exactly the situation
+  fallcheck is for: a policy that passes normal runs and fails under a push it never saw. Every fall in the default box happened
+  with a requested push of 3 N·s or more, which is above what it trained on.
+- **It is not better than doing nothing.** The robot's default stance is already stable, and the intervals of the two policies overlap almost
+  completely. 22 runs fell under both policies, 11 only under the trained one and 8 only under the do-nothing one (same conditions in all runs).
+  The trained policy did *learn something different* (for example, for pushes above 3 N·s coming from 0 to 45 degrees it fell 7 times out of 20, where the do-nothing policy fell 0 times),
+  but not something better overall. In this example the tool tells you your training did not buy what you hoped.
+  Making a policy that actually beats the baseline is left as an exercise.
+- For this narrow-stance robot, **sideways pushes are the dangerous direction** (in the do-nothing runs, 27 of 66 sideways pushes above 3 N·s fell).
+  The per-bin tables have only ~75 runs each, so treat small differences between bars as noise.
+
+The example robot is soft, light and narrow on purpose: a stiffer, wider, heavier version never fell in the default box, which makes a dull demo.
+
+Numbers can differ slightly on another machine, MuJoCo or onnxruntime version. Bit-for-bit replay is promised only on the same machine with the same versions.
+
+## How it works
+
+1. **You describe the setup** in a YAML file: what the policy sees (the *observation layout*: which terms, in which order, with which scales),
+   how its output becomes joint targets (`target = default angle + scale × action`), the control rate (default 50 Hz), and the *test box*.
+2. **fallcheck draws N random cases** from the box. Every condition is sampled uniformly, independently, in its range:
+
+   | condition | unit | default range |
+   |---|---|---|
+   | push to the torso | N·s (requested impulse) | 0 to 5 |
+   | push direction | degrees | 0 to 360 |
+   | push time | s | 0.5 to 1.5 |
+   | ground slope | degrees | 0 to 10 |
+   | extra payload on the torso | kg | 0 to 2 |
+   | floor friction | coefficient | 0.5 to 1.0 |
+   | motor weakness | % torque lost | 0 to 15 |
+
+3. **Each case is simulated for 5 s** in MuJoCo with your policy in the loop. A **fall** is the torso tilting more than 35 degrees
+   or dropping below a robot-specific height, for at least 0.3 s. All settings are in the YAML.
+4. **You get** the fall rate with a 95% Wilson interval, a 4-bin breakdown per condition, a GIF of the worst fall, `report.md`, a
+   self-contained `report.html`, and `runs.jsonl` with every run's conditions and seeds.
+
+### Requested versus delivered push (please read this)
+
+A push is applied as a constant force over a short window (default 0.05 s), so force = requested impulse ÷ window. But the policy
+and the push are stepped every 20 ms (at 50 Hz), and the simulator decides "is the push on?" once at the start of each step.
+A 50 ms window therefore covers either 2 or 3 step starts. Example, a request of 3.0 N·s (force 60 N):
+
+- push starts at 0.495 s: steps at 0.50, 0.52, 0.54 are "on": 3 × 0.02 s × 60 N = **3.6 N·s delivered** (120%)
+- push starts at 0.505 s: steps at 0.52, 0.54 are "on": 2 × 0.02 s × 60 N = **2.4 N·s delivered** (80%)
+
+So a "3 N·s push" is really between 2.4 and 3.6 N·s. fallcheck records both numbers for every run, prints both on the replay,
+and groups the tables by the *requested* value (the one you control). Details: [docs/how-it-works.md](docs/how-it-works.md).
+
+### Reproducible by design
+
+Sampling, the simulator and the policy each have their own seed (`--seed-sampling`, `--seed-sim`, `--seed-policy`), because one
+global seed hides which part changed a result. `fallcheck replay` re-runs one case from `runs.jsonl` and checks that the result
+matches the stored one exactly (including a hash of the final robot state). Every report prints the MuJoCo, Python and
+fallcheck versions and a hash of the configuration. MuJoCo is pinned to an exact version in `pyproject.toml`.
+
+`runs.jsonl` records the paths of the model, policy and config files you used. Look at them before you share the file.
+
+### Your policy and your robot
+
+- **Model:** any MuJoCo MJCF `.xml` with a floating base (a free joint), a plane for the floor, and one actuator per controlled joint.
+- **Policy:** `.onnx` (onnxruntime), a TorchScript `.pt` (`pip install "fallcheck[torch]"`), or a Python function `module:function`.
+- **Observation terms** it can build: `base_ang_vel`, `projected_gravity`, `joint_pos` (relative to the default stance), `joint_vel`, `last_action`.
+  If your policy needs something else, [open an issue](.github/ISSUE_TEMPLATE/new_robot_support.md).
+- Mismatches are the most common silent bug, so sizes are checked and unknown YAML keys are errors. For example:
+  `Size mismatch: the policy expects 45 inputs, but your observation layout builds 42: base_ang_vel(3) + projected_gravity(3) + joint_pos(12) + joint_vel(12) + last_action(12) = 42`.
+
+## What it does not do
+
+- **It measures how often a robot falls inside the box you declare. It does not prove that a robot or a policy is safe.**
+  The tool finds falls; it cannot show that there are none. Zero falls in 300 runs means "probably below about 1%", not "zero"
+  (fallcheck prints this rule of three for you).
+- **It does not search for rare failures.** Sampling is uniform on purpose, because that is what makes "falls ÷ runs" a fair estimate.
+  A failure that happens once in ten thousand cases will usually not show up in 300 runs.
+- **A simulator is not the real robot.** Real motors, floors, sensors, delays and wear are not modelled here.
+- The interval covers sampling luck only. It does not cover a wrong model or a wrong fall rule.
+
+## Repository map
+
+| | |
+|---|---|
+| `src/fallcheck/` | the tool (about 1,000 lines): `stats`, `config`, `sampling`, `sim`, `policy`, `runner`, `replay`, `report`, `cli` |
+| `examples/` | `quadruped.xml` (written from scratch), `obs.yaml`, `train_ppo.py` (about 150 lines), pre-trained `policy.onnx`, `quickstart.sh` |
+| `docs/how-it-works.md` | a beginner-friendly lesson: policies, observations, impulse and momentum, intervals |
+| `tests/` | `pytest` suite (Wilson interval, impulse at 50 Hz, determinism, size checks, end-to-end) |
+
+To retrain the example policy: `pip install ".[torch]" onnx` then `python examples/train_ppo.py --minutes 10`.
+
+## Roadmap
+
+- More observation terms and robot examples (e.g. from MuJoCo Menagerie).
+- A paired comparison mode: two policies on identical conditions, with the difference and its interval.
+- Optional noise on observations and actions.
+
+Want automatic search for the rarest failures and the smallest failing case? Join the waitlist: WAITLIST_URL_PLACEHOLDER
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE). The example robot and the example policy were written for this repository.
+No telemetry, no network calls, no accounts.
