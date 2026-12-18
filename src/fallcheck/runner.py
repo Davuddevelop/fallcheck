@@ -6,7 +6,7 @@ import multiprocessing as mp
 import os
 import platform
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 import mujoco
 import numpy as np
@@ -55,6 +55,7 @@ class Result:
     meta: dict
     runs: list
     out_dir: str | None = None
+    files: list = field(default_factory=list)   # paths of the files check() really wrote
 
     @property
     def n(self): return len(self.runs)
@@ -101,8 +102,8 @@ def check(model: str, policy: str, obs: str, runs: int = 300, out_dir: str | Non
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
         write_runs(os.path.join(out_dir, "runs.jsonl"), meta, results)
-        from .report import write_reports  # noqa
-        write_reports(out_dir, result, render=render)
+        from .report import write_reports
+        result.files = [os.path.join(out_dir, "runs.jsonl")] + write_reports(out_dir, result, render=render)
     return result
 
 

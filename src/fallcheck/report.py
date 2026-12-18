@@ -43,21 +43,29 @@ def headline(s: dict) -> str:
     return text + (("\n\n" + zero_fall_message(s["n"])) if s["falls"] == 0 else "")
 
 
-def write_reports(out_dir: str, result, render: bool = True):
+def write_reports(out_dir: str, result, render: bool = True) -> list:
+    """Writes report.md, report.html and (if it can be drawn) worst_fall.gif. Returns the paths really written."""
     from .replay import replay_case
     meta, rows = result.meta, result.runs
     s = summarize(meta, rows)
-    gif = None
-    if render:
-        gif = os.path.join(out_dir, "worst_fall.gif")
+    gif = os.path.join(out_dir, "worst_fall.gif")
+    if os.path.exists(gif):
+        os.remove(gif)                      # a GIF left over from an earlier run must never end up in this report
+    if not render:
+        gif = None
+    else:
         try:
             _, same = replay_case(os.path.join(out_dir, "runs.jsonl"), s["worst"]["run"], gif=gif)
             if not same:
                 print("warning: replaying the worst run did not reproduce the stored numbers exactly.")
         except Exception as e:   # rendering needs OpenGL; the numbers must not be lost if it is missing
             print(f"warning: could not render the replay ({e}). On headless Linux install libegl1 and libgl1-mesa-dri.")
+            if os.path.exists(gif):
+                os.remove(gif)              # do not keep a half-written file
             gif = None
     write_from_summary(out_dir, meta, s, gif)
+    written = [os.path.join(out_dir, "report.md"), os.path.join(out_dir, "report.html")]
+    return written + ([gif] if gif and os.path.exists(gif) else [])
 
 
 def write_from_summary(out_dir: str, meta: dict, s: dict, gif: str | None):

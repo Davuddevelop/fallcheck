@@ -55,7 +55,10 @@ def _run(a) -> int:
     if res.falls == 0:
         print(zero_fall_message(res.n))
     print("This is a measured rate inside the declared test box, in simulation. It is not a safety proof.")
-    print(f"Wrote {os.path.join(a.out, 'report.html')} (and report.md, runs.jsonl, worst_fall.gif)")
+    written = [f for f in res.files if os.path.exists(f)]
+    print("Wrote: " + ", ".join(written))
+    if not any(f.endswith("worst_fall.gif") for f in written):
+        print("No replay GIF was written" + (" (--no-render)." if a.no_render else " (it could not be rendered, see the warning above)."))
     return 0
 
 

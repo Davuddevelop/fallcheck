@@ -3,7 +3,7 @@
 This file is written to teach. If you read it top to bottom you should be able to explain every part of the tool
 to someone else. Each section ends with a **Check yourself** question; try to answer it before reading on.
 
-The code is small on purpose. After each idea I point to the file where it lives.
+The code is small on purpose. Each idea is followed by a pointer to the file where it lives.
 
 ---
 
@@ -156,11 +156,11 @@ Suppose 30 of 300 runs fell. The rate you saw is 10%. Is the *true* rate (what y
 No. Run again with different seeds and you might see 26 or 35 falls. The more runs, the less it wobbles.
 
 A **confidence interval** puts a number on the wobble. fallcheck uses the **Wilson score interval** (about 10 lines in `stats.py`).
-For 30 out of 300 it is about 7.1% to 13.9%: "rates in this range would not have made our result surprising".
+For 30 out of 300 it is about 7.1% to 13.9%: "rates in this range would not have made the observed result surprising".
 
 Why Wilson and not the simple textbook formula `p +/- 1.96 * sqrt(p(1-p)/n)`?
 With zero falls the simple formula gives `0 +/- 0`, i.e. "certainly never falls", from only 300 tries. That is nonsense.
-Wilson gives about 0% to 1.3% for 0 falls in 300: "we saw none, but the true rate could well be around 1%".
+Wilson gives about 0% to 1.3% for 0 falls in 300: "none were seen, but the true rate could well be around 1%".
 
 The quick version of the same idea is the **rule of three**: if you saw 0 events in `n` tries, the true rate is probably
 below about `3 / n`. For n = 300 that is 1%. When there are zero falls, fallcheck prints exactly that:

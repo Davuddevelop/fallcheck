@@ -70,7 +70,7 @@ def main():
     obs_dim, act_dim = cfg.obs_dim, cfg.n_actions
 
     actor = mlp(obs_dim, act_dim)                            # obs -> mean action (this is what we export)
-    critic = mlp(obs_dim, 1)                                 # obs -> "how much reward do I expect from here?"
+    critic = mlp(obs_dim, 1)                                 # obs -> "how much reward is expected from here?"
     log_std = nn.Parameter(torch.full((act_dim,), -1.0))     # exploration noise, learned
     with torch.no_grad():
         actor[-1].weight.mul_(0.01)                          # start by doing ~nothing (the default stance is stable)
