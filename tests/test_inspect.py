@@ -19,7 +19,7 @@ def test_inspect_finds_base_and_joints():
 def test_starter_yaml_is_accepted_by_fallcheck(tmp_path):
     path = tmp_path / "obs.yaml"
     path.write_text(starter_yaml(inspect_model(MODEL)))
-    cfg = load_config(str(path))
+    cfg = load_config(str(path), allow_unconfirmed=True)
     assert cfg.n_actions == 12 and cfg.obs_dim == 42
     Env(MODEL, cfg)                       # the base body, joints and actuators all resolve in the model
 
@@ -47,3 +47,18 @@ def test_inspect_go1_matches_the_hand_written_layout(tmp_path):
     by_name = {j["name"]: j["default"] for j in info["joints"]}
     for name, angle in zip(hand.joint_names, hand.default_pos):
         assert by_name[name] == pytest.approx(angle, abs=1e-6)
+
+
+def test_starter_file_refuses_to_run_until_order_is_confirmed(tmp_path):
+    path = tmp_path / "obs.yaml"
+    text = starter_yaml(inspect_model(MODEL))
+    path.write_text(text)
+    with pytest.raises(ValueError, match="not been confirmed"):
+        load_config(str(path))
+    path.write_text(text.replace("confirmed_order: false", "confirmed_order: true"))
+    assert load_config(str(path)).n_actions == 12
+
+
+def test_hand_written_layouts_still_load():
+    load_config(os.path.join(ROOT, "examples", "obs.yaml"))
+    load_config(os.path.join(ROOT, "examples", "obs_wide_box.yaml"))

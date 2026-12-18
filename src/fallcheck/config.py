@@ -82,7 +82,7 @@ def _merge(base: dict, extra: dict, path: str = "") -> dict:
     return out
 
 
-def load_config(path: str) -> Config:
+def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
     with open(path) as f:
         raw = yaml.safe_load(f) or {}
     for key in REQUIRED:
@@ -104,8 +104,18 @@ def load_config(path: str) -> Config:
 
     # --- action layout ---
     act = raw["action"]
-    if set(act) - {"scale", "joints"}:
-        raise ValueError(f"{path}: 'action' may only contain 'scale' and 'joints'")
+    if set(act) - {"scale", "joints", "confirmed_order"}:
+        raise ValueError(f"{path}: 'action' may only contain 'scale', 'joints' and 'confirmed_order'")
+    # A starter file from `fallcheck inspect` lists joints in the MODEL's order, which may not be the order the
+    # policy outputs them in. Nothing can detect that wrong order automatically (the run just goes wrong silently),
+    # so a starter file carries confirmed_order: false and fallcheck refuses to run until a human sets it to true.
+    confirmed = act.get("confirmed_order", True)
+    if not isinstance(confirmed, bool):
+        raise ValueError(f"{path}: action.confirmed_order must be true or false")
+    if not confirmed and not allow_unconfirmed:
+        raise ValueError(f"{path}: the joint order in action.joints has not been confirmed. Check that the joints are listed "
+                         "in the same order your policy outputs its actions, then set action.confirmed_order: true "
+                         "(or delete that line).")
     joints = act["joints"]                      # mapping: joint name -> default angle
     if not isinstance(joints, dict) or not joints:
         raise ValueError(f"{path}: action.joints must map each joint name to its default angle")

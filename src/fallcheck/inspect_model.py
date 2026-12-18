@@ -47,7 +47,8 @@ def describe(info: dict) -> str:
     out += [f"  {j['name']}: {j['default']:.3f}" for j in ok]
     if bad:
         out.append("joints fallcheck cannot drive (need exactly one actuator): " + ", ".join(f"{j['name']} ({j['actuators']})" for j in bad))
-    out.append("Joint order above is the MODEL's order. Your policy's output order may differ: reorder the joints in obs.yaml to match it.")
+    out.append("Joint order above is the MODEL's order. Your policy's output order may differ: reorder the joints in obs.yaml to match it, "
+                "then set action.confirmed_order: true (a starter file will not run until you do).")
     return "\n".join(out)
 
 
@@ -60,6 +61,8 @@ def starter_yaml(info: dict) -> str:
              "robot:", f"  base_body: {info['bases'][0]}", f"  init_height: {info['base_height'] + 0.01:.3f}",
              "", "observation:"]
     lines += [f"  - {{term: {n}, scale: {s}}}" for n, s in STARTER_TERMS]
-    lines += ["", "action:", "  scale: 0.25", "  joints:"] + [f"    {j['name']}: {round(j['default'], 4)}" for j in ok]
+    lines += ["", "action:", "  scale: 0.25",
+              "  confirmed_order: false   # fallcheck will not run until this is true: check the joint order below matches your policy",
+              "  joints:"] + [f"    {j['name']}: {round(j['default'], 4)}" for j in ok]
     lines += ["", "control:", f"  rate_hz: {50 if 50 in info['rates'] else (info['rates'] or [50])[0]}"]
     return "\n".join(lines) + "\n"
