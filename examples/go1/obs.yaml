@@ -1,0 +1,37 @@
+# Observation + action layout for the Unitree Go1 from MuJoCo Menagerie (fetch it with examples/go1/setup.sh).
+# Same five observation terms as examples/obs.yaml, so a policy trained with the same layout fits.
+# Joints are mapped BY NAME. The model lists its legs as FR, FL, RR, RL; the policy output order below is FL, FR, RL, RR.
+
+robot:
+  base_body: trunk          # the body with the free joint
+  init_height: 0.28         # metres; the model's "home" keyframe stands at 0.27, plus a little to settle onto the feet
+
+observation:
+  - {term: base_ang_vel,      scale: 0.25}
+  - {term: projected_gravity, scale: 1.0}
+  - {term: joint_pos,         scale: 1.0}
+  - {term: joint_vel,         scale: 0.05}
+  - {term: last_action,       scale: 1.0}
+
+action:
+  scale: 0.25
+  joints:                   # default stance = the model's "home" keyframe: hip 0, thigh 0.9, calf -1.8
+    FL_hip_joint: 0.0
+    FL_thigh_joint: 0.9
+    FL_calf_joint: -1.8
+    FR_hip_joint: 0.0
+    FR_thigh_joint: 0.9
+    FR_calf_joint: -1.8
+    RL_hip_joint: 0.0
+    RL_thigh_joint: 0.9
+    RL_calf_joint: -1.8
+    RR_hip_joint: 0.0
+    RR_thigh_joint: 0.9
+    RR_calf_joint: -1.8
+
+control:
+  rate_hz: 50               # the model uses MuJoCo's default 0.002 s timestep, so 10 physics steps per policy step
+
+fall:
+  tilt_deg: 35.0
+  min_height: 0.12          # the robot stands at 0.265 m with a zero action (measured), so 0.12 m means well collapsed

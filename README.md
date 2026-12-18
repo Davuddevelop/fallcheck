@@ -54,7 +54,7 @@ This is the real output of `bash examples/quickstart.sh` on the example robot an
 ```
 12 falls in 300 runs = 4.0%   (95% Wilson interval 2.3% to 6.9%)
 This is a measured rate inside the declared test box, in simulation. It is not a safety proof.
-Wrote fallcheck_out/report.html (and report.md, runs.jsonl, worst_fall.gif)
+Wrote: fallcheck_out/runs.jsonl, fallcheck_out/report.md, fallcheck_out/report.html, fallcheck_out/worst_fall.gif
 ```
 
 The 300 runs took about 5 seconds. The report breaks the falls down by condition. For the push impulse that you request:
@@ -77,24 +77,75 @@ Same seeds and same 300 conditions for both, with a second, wider box (`examples
 
 | | default box (`obs.yaml`) | wider box (`obs_wide_box.yaml`) |
 |---|---|---|
-| shipped PPO policy | 12 falls = 4.0% (2.3% to 6.9%) | 51 falls = 17.0% (13.2% to 21.7%) |
-| "do nothing" policy | 30 falls = 10.0% (7.1% to 13.9%) | 91 falls = 30.3% (25.4% to 35.8%) |
+| shipped PPO policy | 12 falls = 4.0% (2.3% to 6.9%) | 50 falls = 16.7% (12.9% to 21.3%) |
+| "do nothing" policy | 29 falls = 9.7% (6.8% to 13.5%) | 90 falls = 30.0% (25.1% to 35.4%) |
 
 - **It beats doing nothing.** On identical conditions in the default box, all 12 falls of the trained policy also happened to the do-nothing policy,
-  and 18 more happened only to the do-nothing one. Pushes of 2.5 to 3.75 N·s: 1 fall vs 10. Sideways pushes above 3 N·s (the dangerous direction for this narrow-stance robot):
-  12 of 66 fell vs 27 of 66. In one standing episode it holds its torso about 2 cm lower than the do-nothing robot (0.206 m vs 0.229 m) with unequal hip angles.
-  I did not study the learned behaviour any further than that.
+  and 17 more happened only to the do-nothing one. Pushes of 2.5 to 3.75 N·s: 1 fall vs 10. Sideways pushes above 3 N·s (yaw within 45 degrees of 90 or 270, the dangerous direction for this narrow-stance robot):
+  12 of 66 fell vs 26 of 66. Standing on flat ground with no push, it holds its torso about 1.6 cm lower than the do-nothing robot (mean height 0.205 m vs 0.221 m over seconds 2 to 5).
+  The learned behaviour was not studied further than that.
 - **It is far from perfect, and the box matters.** It trained in the default box, so 4.0% is a result in the box it knows. In the wider box it falls about one run in six.
   Change the box and the answer changes; that is the whole point of declaring one.
-- **Training is luck-sensitive.** I trained three 10-minute variants and picked the best using conditions the README never uses (sampling seed 1000).
-  The same settings with another random seed gave a policy that was *no better* than doing nothing (12.3% vs 11.7% in 600 held-out runs).
-  The shipped policy (seed 1) then scored 3.8% on 600 runs with seed 0 and 3.5% on 600 runs with a fresh seed 2000, against 10.3% for the baseline in both.
+- **Training is luck-sensitive.** Three 10-minute variants were trained and the best was picked on conditions the tables never use (sampling seed 1000, 600 runs):
+  15.2%, 12.0% and 4.0%, against 11.7% for doing nothing. So two of the three were *no better* than doing nothing.
+  The shipped policy (the 4.0% one, seed 1) then scored 3.8% on 600 runs with sampling seed 0 and 3.3% on 600 runs with a fresh seed 2000, against 10.2% and 10.5% for the baseline.
+  The selection was made under an earlier floor-friction handling (see [CHANGELOG.md](CHANGELOG.md)); every number here was re-measured after that change and moved by at most a few tenths of a percentage point.
   So do not expect `python examples/train_ppo.py` to give a good policy on every seed, or exactly this one (training stops after 10 minutes of wall-clock time, so a faster or slower machine takes a different number of steps).
   This is also a reason to check your own policies with something like fallcheck rather than trusting one training curve.
 
 The example robot is soft, light and narrow on purpose: a stiffer, wider, heavier version never fell in the default box, which makes a dull demo.
 
 Numbers can differ slightly on another machine, MuJoCo or onnxruntime version. Bit-for-bit replay is promised only on the same machine with the same versions.
+
+## A real robot: Unitree Go1 from MuJoCo Menagerie
+
+The same tool runs on the Unitree Go1 model from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) (Google DeepMind).
+The model files are **not copied into this repository**. `examples/go1/setup.sh` clones Menagerie at a fixed commit into a git-ignored folder
+(that script is the only place in this project that uses the network; fallcheck itself makes no network calls):
+
+```
+bash examples/go1/setup.sh        # fetch the model
+bash examples/go1/run.sh          # policy + do-nothing baseline + compare, 600 runs each (about 25 s on 4 cores)
+```
+
+Credit and licence: the Go1 model is by Unitree Robotics, collected in Menagerie under the BSD-3-Clause licence
+(`unitree_go1/LICENSE` in the clone). This project is not affiliated with or endorsed by Unitree Robotics or Google DeepMind.
+
+What was set up and checked (`examples/go1/obs.yaml`):
+
+- Same five observation terms as the example quadruped (42 inputs). Joints are mapped **by name**: the model lists its legs as FR, FL, RR, RL, the policy output order here is FL, FR, RL, RR (a test checks this).
+- The default stance is the model's own `home` keyframe (hip 0, thigh 0.9, calf -1.8 rad; a test checks it). The robot stands at 0.265 m with a zero action. Control is 50 Hz on the model's 0.002 s timestep.
+- The Go1 foot has friction 0.8 and `priority=1`, and MuJoCo gives the higher-priority geom's friction precedence. So the "floor friction" condition is applied to every geom that can touch the floor, not only the floor plane; otherwise it would be silently ignored on this robot.
+
+**The default box is too small for this robot.** Pushes of 0 to 5 N·s are small for a 12.7 kg robot with stiff position gains: the do-nothing policy fell in **0 of 600** runs
+(95% Wilson interval 0.0% to 0.6%, so the true rate is probably below about 0.5%, not zero), and so did the shipped policy, on two different sampling seeds (0 and 2000).
+So `examples/go1/obs_wide_box.yaml` declares a wider box: pushes up to 20 N·s, slopes up to 20 degrees, payload up to 5 kg, motors up to 40% weaker. That box is a choice, picked
+after a 100-run probe so that the do-nothing policy falls at a measurable rate (15% there); it is not a standard.
+
+`examples/go1/policy.onnx` was trained with `examples/train_ppo.py` in that wide box: three seeds, 12 minutes each, about 1.85 million steps each, all three running at once on 4 cores.
+On held-out sampling seed 1000 (300 runs) the three seeds fell 19.7%, **8.3%** and 19.7% of the time, against 14.3% for doing nothing, so two of the three were worse than doing nothing.
+The 8.3% one (seed 2) is shipped. Fresh sampling seeds, 600 runs each, wide box:
+
+| sampling seed | shipped policy | "do nothing" policy |
+|---|---|---|
+| 0 | 43 falls = 7.2% (5.4% to 9.5%) | 85 falls = 14.2% (11.6% to 17.2%) |
+| 2000 | 38 falls = 6.3% (4.6% to 8.6%) | 81 falls = 13.5% (11.0% to 16.5%) |
+
+Real `fallcheck compare` output for seed 0 (identical conditions): both fell 41, only the policy 2, only do-nothing 44, neither 513; difference **-7.0 percentage points**, paired-bootstrap interval -9.2 to -4.8.
+The falls concentrate in the strongest pushes. Requested push impulse for the shipped policy:
+
+| requested push (N·s) | runs | falls | rate | 95% interval |
+|---|---|---|---|---|
+| 0 to 5 | 146 | 0 | 0.0% | 0.0% to 2.6% |
+| 5 to 10 | 143 | 0 | 0.0% | 0.0% to 2.6% |
+| 10 to 15 | 160 | 5 | 3.1% | 1.3% to 7.1% |
+| 15 to 20 | 151 | 38 | 25.2% | 18.9% to 32.6% |
+
+![A Go1 being pushed and falling over](docs/go1_worst_fall.gif)
+
+*The fastest fall of the seed-0 run: run 70, 0.76 s in, a 16.56 N·s push requested (19.88 delivered) at 0.54 s, a 10.7 degree slope, 1.57 kg payload, friction 0.76, motors 16.1% weaker.*
+
+Caveats: the policy was trained in the same box it is tested in, a 12-minute PPO run is not a tuned locomotion policy (it only has to stand), and the Go2 and other robots have not been tried.
 
 ## How it works
 
@@ -134,11 +185,11 @@ A: policy.onnx
 B: examples.policies:zero
 
 A fell in 12/300 runs = 4.0%  (95% Wilson interval 2.3% to 6.9%)
-B fell in 30/300 runs = 10.0%  (95% Wilson interval 7.1% to 13.9%)
+B fell in 29/300 runs = 9.7%  (95% Wilson interval 6.8% to 13.5%)
 
-On the same 300 conditions:  fell under both: 12   only A: 0   only B: 18   neither: 270
+On the same 300 conditions:  fell under both: 12   only A: 0   only B: 17   neither: 271
 
-Difference (A minus B): -6.0 percentage points, 95% paired-bootstrap interval -9.0 to -3.3
+Difference (A minus B): -5.7 percentage points, 95% paired-bootstrap interval -8.3 to -3.3
 The interval does not include zero: in this box, B fell more often.
 This compares the policies inside the declared box, in simulation. It says nothing about conditions outside it.
 ```
@@ -192,7 +243,7 @@ fallcheck versions and a hash of the configuration. MuJoCo is pinned to an exact
 | | |
 |---|---|
 | `src/fallcheck/` | the tool (about 1,000 lines): `stats`, `config`, `sampling`, `sim`, `policy`, `runner`, `replay`, `report`, `cli` |
-| `examples/` | `quadruped.xml` (written from scratch), `obs.yaml`, `train_ppo.py` (about 150 lines), pre-trained `policy.onnx`, `quickstart.sh` |
+| `examples/` | `quadruped.xml` (written from scratch), `obs.yaml`, `train_ppo.py` (about 150 lines), pre-trained `policy.onnx`, `quickstart.sh`; `go1/` (setup script, YAMLs and policy for the Menagerie Go1) |
 | `docs/how-it-works.md` | a beginner-friendly lesson: policies, observations, impulse and momentum, intervals |
 | `tests/` | `pytest` suite (Wilson interval, impulse at 50 Hz, determinism, size checks, end-to-end) |
 
@@ -200,7 +251,7 @@ To retrain the example policy: `pip install ".[torch]" onnx` then `python exampl
 
 ## Roadmap
 
-- More observation terms and robot examples (e.g. from MuJoCo Menagerie).
+- More observation terms and robots (the Unitree Go2 and others from MuJoCo Menagerie).
 - Per-condition breakdown inside `fallcheck compare` (which conditions does A fix, and which does it make worse?).
 - Optional noise on observations and actions.
 
@@ -208,5 +259,6 @@ Want automatic search for the rarest failures and the smallest failing case? Joi
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE). The example robot and the example policy were written for this repository.
-No telemetry, no network calls, no accounts.
+Apache-2.0. See [LICENSE](LICENSE). The example robot and the example policies were written for this repository.
+The Unitree Go1 model is not included; it is fetched from MuJoCo Menagerie and keeps its own BSD-3-Clause licence (see above).
+No telemetry, no accounts, and no network calls from the tool (only `examples/go1/setup.sh` runs `git clone`).

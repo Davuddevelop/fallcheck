@@ -79,9 +79,14 @@ class Env:
     # ---------- the test box applied to the model ----------
     def _apply_conditions(self, c: Conditions):
         m, o = self.model, self._orig
-        # Floor friction (sliding). Foot friction in the MJCF is lower than the box range, so this one wins.
+        # Floor friction (sliding). MuJoCo uses the LARGER friction of the two touching geoms (or the one with
+        # the higher priority), so a robot foot with friction 0.8 would silently override a floor value of 0.5.
+        # So every geom that can touch the floor gets the sampled coefficient, and it is the contact's friction.
         m.geom_friction[:] = o["geom_friction"]
-        m.geom_friction[self.floor, 0] = c.friction
+        f = self.floor
+        touches_floor = ((m.geom_contype & m.geom_conaffinity[f]) | (m.geom_conaffinity & m.geom_contype[f])) != 0
+        m.geom_friction[touches_floor, 0] = c.friction
+        m.geom_friction[f, 0] = c.friction
         # Slope: tilt the floor plane about the world Y axis; the robot starts aligned with it.
         a = math.radians(c.slope_deg)
         m.geom_quat[:] = o["geom_quat"]

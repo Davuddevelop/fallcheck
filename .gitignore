@@ -6,3 +6,4 @@ dist/
 .pytest_cache/
 fallcheck_out/
 *.local.md
+examples/go1/menagerie/

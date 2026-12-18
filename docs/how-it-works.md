@@ -140,7 +140,7 @@ that lost up to 15% of their torque. Each condition is drawn **uniformly** in it
 and the seven draws are independent. Code: `sampling.py`.
 
 Why not hunt for the worst case, for example with an optimizer that looks for the push that makes the robot fall?
-Because then "30 falls in 300 runs" would no longer mean "10% of the box falls". The runs would be the ones that were
+Because then "29 falls in 300 runs" would no longer mean "about 10% of the box falls". The runs would be the ones that were
 **chosen** to fall. The fall rate is a *measurement over a population*, and a measurement needs an unbiased sample of that
 population. Searching for failures is a different, useful job (finding the weakest spot), but it answers a different
 question. Version 0.1 only measures.
@@ -156,7 +156,7 @@ Suppose 30 of 300 runs fell. The rate you saw is 10%. Is the *true* rate (what y
 No. Run again with different seeds and you might see 26 or 35 falls. The more runs, the less it wobbles.
 
 A **confidence interval** puts a number on the wobble. fallcheck uses the **Wilson score interval** (about 10 lines in `stats.py`).
-For 30 out of 300 it is about 7.1% to 13.9%: "rates in this range would not have made the observed result surprising".
+For 29 out of 300 it is about 6.8% to 13.5%: "rates in this range would not have made the observed result surprising".
 
 Why Wilson and not the simple textbook formula `p +/- 1.96 * sqrt(p(1-p)/n)`?
 With zero falls the simple formula gives `0 +/- 0`, i.e. "certainly never falls", from only 300 tries. That is nonsense.
@@ -213,7 +213,7 @@ To remove that luck, run both on **identical conditions** (same sampling seed an
 | **A fell** | only A | both |
 
 Runs where both stood, or both fell, say nothing about which policy is better; they are the same for the two. Only the "only A" and "only B" runs matter.
-The difference in fall rates is `(only A - only B) / n`. With 0 "only A" and 18 "only B" in 300 runs, that is `-18 / 300 = -6.0` percentage points.
+The difference in fall rates is `(only A - only B) / n`. With 0 "only A" and 17 "only B" in 300 runs, that is `-17 / 300 = -5.7` percentage points.
 
 How wobbly is that number? Use the **bootstrap**: treat the 300 pairs as if they were the whole world, draw 300 pairs with replacement, recompute the difference,
 and repeat 10,000 times. The middle 95% of those differences is the interval. If it does not include zero, these runs show a difference in this box. If it does,
@@ -230,6 +230,8 @@ different conditions, because then the pairing would be meaningless.
   (and by the interval, which is about luck, not about unseen corners).
 - It is **simulation**. Real motors, real floors, sensor noise, delays and wear are not in here.
 - A fall is defined by *your* rule (tilt, height, grace). A different rule, a different answer.
+- "Floor friction" sets the sliding friction of every part of the robot that can touch the floor (feet, but also shins) to the sampled value.
+  MuJoCo would otherwise use the larger of the two contacting surfaces' values, or the higher-priority one's, and a grippy foot would hide the condition.
 
 ## Where to read the code, in order
 
