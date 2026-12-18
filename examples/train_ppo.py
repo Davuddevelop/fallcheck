@@ -26,8 +26,9 @@ from fallcheck.sim import Env                                # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 warnings.filterwarnings("ignore", category=DeprecationWarning)   # torch.onnx's old-exporter notice
 
-# Training sees a GENTLER world than fallcheck's default test box (smaller pushes, smaller slope...).
-# That is deliberate: it is the usual situation, and it is what a check should be able to expose.
+# By default (--box default) we train in the same box fallcheck tests in. `--box train` trains in this
+# GENTLER box instead (smaller pushes, slopes, ...), which shows the usual failure: fine where it trained,
+# falls outside it.
 TRAIN_BOX = {"push_impulse": (0.0, 3.0), "push_yaw_deg": (0.0, 360.0), "push_time": (0.5, 1.5),
              "slope_deg": (0.0, 5.0), "payload_kg": (0.0, 1.0), "friction": (0.6, 1.0),
              "motor_weakness_pct": (0.0, 10.0)}
@@ -37,12 +38,12 @@ def mlp(n_in, n_out, hidden=64):
     return nn.Sequential(nn.Linear(n_in, hidden), nn.Tanh(), nn.Linear(hidden, hidden), nn.Tanh(), nn.Linear(hidden, n_out))
 
 
-def reward(env, action, prev_action):
+def reward(env, action, prev_action, pose_weight):
     """What we want: stay upright and at height, stay near the default stance, move smoothly."""
     tilt = np.radians(env.tilt_deg())
     r = 1.0                                                  # a little for every step we are still standing
     r -= 4.0 * tilt ** 2                                     # lean penalty
-    r -= 5.0 * np.mean((env.data.qpos[env.qadr] - env.default) ** 2)        # stay near the default pose
+    r -= pose_weight * np.mean((env.data.qpos[env.qadr] - env.default) ** 2)   # stay near the default pose
     r -= 0.05 * np.mean((action - prev_action) ** 2)         # smooth actions
     return r
 
@@ -54,12 +55,17 @@ def main():
     ap.add_argument("--out", default=os.path.join(HERE, "policy.onnx"))
     ap.add_argument("--minutes", type=float, default=10.0, help="training time budget")
     ap.add_argument("--envs", type=int, default=16)
-    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--seed", type=int, default=1, help="results depend a lot on the seed, see README")
+    ap.add_argument("--box", choices=["train", "default"], default="default",
+                    help="train = the gentler TRAIN_BOX above; default = the same box fallcheck tests in")
+    ap.add_argument("--pose-weight", type=float, default=0.5, help="penalty for leaving the default stance")
     args = ap.parse_args()
 
     torch.manual_seed(args.seed)
     torch.set_num_threads(1)
-    cfg = dataclasses.replace(load_config(args.obs), box=TRAIN_BOX)
+    cfg = load_config(args.obs)
+    if args.box == "train":
+        cfg = dataclasses.replace(cfg, box=TRAIN_BOX)    # otherwise: train in the box given by the YAML
     envs = [Env(args.model, cfg) for _ in range(args.envs)]
     obs_dim, act_dim = cfg.obs_dim, cfg.n_actions
 
@@ -96,7 +102,7 @@ def main():
             rew, done = np.zeros(args.envs), np.zeros(args.envs)
             for i, env in enumerate(envs):
                 nxt = env.step(a_np[i])
-                rew[i] = reward(env, a_np[i], prev_a[i])
+                rew[i] = reward(env, a_np[i], prev_a[i], args.pose_weight)
                 fell = env.is_down()
                 if fell:
                     rew[i] -= 5.0                            # falling is bad

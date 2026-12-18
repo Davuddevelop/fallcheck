@@ -51,7 +51,7 @@ print(result.falls, result.n, result.interval)
 This is the real output of `bash examples/quickstart.sh` on the example robot and the shipped policy (4 CPU cores):
 
 ```
-33 falls in 300 runs = 11.0%   (95% Wilson interval 7.9% to 15.0%)
+12 falls in 300 runs = 4.0%   (95% Wilson interval 2.3% to 6.9%)
 This is a measured rate inside the declared test box, in simulation. It is not a safety proof.
 Wrote fallcheck_out/report.html (and report.md, runs.jsonl, worst_fall.gif)
 ```
@@ -62,32 +62,34 @@ The 300 runs took about 5 seconds. The report breaks the falls down by condition
 |---|---|---|---|---|
 | 0.00 to 1.25 | 73 | 0 | 0.0% | 0.0% to 5.0% |
 | 1.25 to 2.50 | 65 | 0 | 0.0% | 0.0% to 5.6% |
-| 2.50 to 3.75 | 84 | 10 | 11.9% | 6.6% to 20.5% |
-| 3.75 to 5.00 | 78 | 23 | 29.5% | 20.5% to 40.4% |
+| 2.50 to 3.75 | 84 | 1 | 1.2% | 0.2% to 6.4% |
+| 3.75 to 5.00 | 78 | 11 | 14.1% | 8.1% to 23.5% |
 
-And it saves the fastest fall as a GIF (the one above): run 70, which fell 0.78 s into the episode, with a push of 4.14 N·s
-requested (4.97 delivered) and a 5.4 degree slope. `fallcheck replay runs.jsonl --run 70` runs exactly that case again.
+And it saves the fastest fall as a GIF (the one above): run 132, which fell 0.82 s into the episode, with a push of 3.54 N·s
+requested (4.25 delivered) and a 9.1 degree slope. `fallcheck replay runs.jsonl --run 132` runs exactly that case again.
 
 ### What this example teaches, honestly
 
-The example policy was trained (`examples/train_ppo.py`, 10 minutes of CPU) on a *gentler* box than fallcheck's default one:
-pushes up to 3 N·s instead of 5, slopes up to 5 instead of 10 degrees, and so on. Three real measurements, 300 runs each, same seeds:
+The example policy was trained with `examples/train_ppo.py` (10 minutes of CPU, plain PPO) in the same box that fallcheck tests in by default.
+Next to it is a "do nothing" policy (`examples/policies.py:zero`: every joint stays at its default stance) as a baseline.
+Same seeds and same 300 conditions for both, with a second, wider box (`examples/obs_wide_box.yaml`: pushes up to 8 N·s, slopes up to 15 degrees, payload up to 3 kg, motors up to 25% weaker):
 
-| | trained box (`obs_training_box.yaml`) | default box (`obs.yaml`) |
+| | default box (`obs.yaml`) | wider box (`obs_wide_box.yaml`) |
 |---|---|---|
-| shipped PPO policy | 2 falls = 0.7% (0.2% to 2.4%) | 33 falls = 11.0% (7.9% to 15.0%) |
-| "do nothing" policy (`examples/policies.py:zero`) | 2 falls = 0.7% (0.2% to 2.4%) | 30 falls = 10.0% (7.1% to 13.9%) |
+| shipped PPO policy | 12 falls = 4.0% (2.3% to 6.9%) | 51 falls = 17.0% (13.2% to 21.7%) |
+| "do nothing" policy | 30 falls = 10.0% (7.1% to 13.9%) | 91 falls = 30.3% (25.4% to 35.8%) |
 
-- **The policy looks fine where it trained and falls about one run in nine in the wider box.** That is exactly the situation
-  fallcheck is for: a policy that passes normal runs and fails under a push it never saw. Every fall in the default box happened
-  with a requested push of 3 N·s or more, which is above what it trained on.
-- **It is not better than doing nothing.** The robot's default stance is already stable, and the intervals of the two policies overlap almost
-  completely. 22 runs fell under both policies, 11 only under the trained one and 8 only under the do-nothing one (same conditions in all runs).
-  The trained policy did *learn something different* (for example, for pushes above 3 N·s coming from 0 to 45 degrees it fell 7 times out of 20, where the do-nothing policy fell 0 times),
-  but not something better overall. In this example the tool tells you your training did not buy what you hoped.
-  Making a policy that actually beats the baseline is left as an exercise.
-- For this narrow-stance robot, **sideways pushes are the dangerous direction** (in the do-nothing runs, 27 of 66 sideways pushes above 3 N·s fell).
-  The per-bin tables have only ~75 runs each, so treat small differences between bars as noise.
+- **It beats doing nothing.** On identical conditions in the default box, all 12 falls of the trained policy also happened to the do-nothing policy,
+  and 18 more happened only to the do-nothing one. Pushes of 2.5 to 3.75 N·s: 1 fall vs 10. Sideways pushes above 3 N·s (the dangerous direction for this narrow-stance robot):
+  12 of 66 fell vs 27 of 66. In one standing episode it holds its torso about 2 cm lower than the do-nothing robot (0.206 m vs 0.229 m) with unequal hip angles.
+  I did not study the learned behaviour any further than that.
+- **It is far from perfect, and the box matters.** It trained in the default box, so 4.0% is a result in the box it knows. In the wider box it falls about one run in six.
+  Change the box and the answer changes; that is the whole point of declaring one.
+- **Training is luck-sensitive.** I trained three 10-minute variants and picked the best using conditions the README never uses (sampling seed 1000).
+  The same settings with another random seed gave a policy that was *no better* than doing nothing (12.3% vs 11.7% in 600 held-out runs).
+  The shipped policy (seed 1) then scored 3.8% on 600 runs with seed 0 and 3.5% on 600 runs with a fresh seed 2000, against 10.3% for the baseline in both.
+  So do not expect `python examples/train_ppo.py` to give a good policy on every seed, or exactly this one (training stops after 10 minutes of wall-clock time, so a faster or slower machine takes a different number of steps).
+  This is also a reason to check your own policies with something like fallcheck rather than trusting one training curve.
 
 The example robot is soft, light and narrow on purpose: a stiffer, wider, heavier version never fell in the default box, which makes a dull demo.
 
@@ -163,12 +165,12 @@ fallcheck versions and a hash of the configuration. MuJoCo is pinned to an exact
 | `docs/how-it-works.md` | a beginner-friendly lesson: policies, observations, impulse and momentum, intervals |
 | `tests/` | `pytest` suite (Wilson interval, impulse at 50 Hz, determinism, size checks, end-to-end) |
 
-To retrain the example policy: `pip install ".[torch]" onnx` then `python examples/train_ppo.py --minutes 10`.
+To retrain the example policy: `pip install ".[torch]" onnx` then `python examples/train_ppo.py --minutes 10` (try `--seed 0` to see how much the seed matters).
 
 ## Roadmap
 
 - More observation terms and robot examples (e.g. from MuJoCo Menagerie).
-- A paired comparison mode: two policies on identical conditions, with the difference and its interval.
+- A paired comparison mode: two policies on identical conditions, with the difference and its interval (today I did that by hand for the table above).
 - Optional noise on observations and actions.
 
 Want automatic search for the rarest failures and the smallest failing case? Join the waitlist: WAITLIST_URL_PLACEHOLDER
