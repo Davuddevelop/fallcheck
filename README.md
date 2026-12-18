@@ -194,6 +194,21 @@ The interval does not include zero: in this box, B fell more often.
 This compares the policies inside the declared box, in simulation. It says nothing about conditions outside it.
 ```
 
+Add `--by-condition` to see where one policy beats the other, in each of 4 equal bins of each condition (paired, with an interval per bin).
+Real output for the same two Go1 policies, first rows:
+
+```
+condition           range            runs    A    B   A-B points  95% interval
+push_impulse          0.00 to 5.00    146    0    0   no falls in either policy
+push_impulse          5.00 to 10.00   143    0    0   no falls in either policy
+push_impulse         10.00 to 15.00   160    5   25    -12.5*     -18.1 to -7.5
+push_impulse         15.00 to 20.00   151   38   60    -14.6*     -20.5 to -8.6
+...
+28 bins were compared, so about 1.4 would look different by chance alone even if the two policies were identical; 26 were flagged.
+```
+
+Here the trained policy is better in every bin that has falls, which is the unsurprising case. The point of the table is the other case: a retrained policy that is better overall but worse in one band. With 28 bins, a single flagged bin is a lead to check, not a finding, and the output says so.
+
 Pairing matters: because both policies see identical conditions, luck of the draw cancels, and only the runs where exactly one policy fell
 ("only A", "only B") carry information. `compare` refuses files that were not run on identical conditions. The interval comes from a paired bootstrap
 (resampling the runs); see [docs/how-it-works.md](docs/how-it-works.md). Comparing in a declared box says nothing about conditions outside it.
@@ -255,7 +270,6 @@ To retrain the example policy: `pip install ".[torch]" onnx` then `python exampl
 ## Roadmap
 
 - More observation terms and robots (the Unitree Go2 and others from MuJoCo Menagerie).
-- Per-condition breakdown inside `fallcheck compare` (which conditions does A fix, and which does it make worse?).
 - Optional noise on observations and actions.
 
 Want automatic search for the rarest failures and the smallest failing case? Join the waitlist: WAITLIST_URL_PLACEHOLDER

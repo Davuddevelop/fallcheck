@@ -29,6 +29,50 @@ def compare(path_a: str, path_b: str) -> dict:
             "sim_seeds_differ": meta_a["base_seeds"] != meta_b["base_seeds"]}
 
 
+def by_condition(path_a: str, path_b: str, nbins: int = 4) -> list:
+    """Paired comparison inside each bin of each condition: where does A beat B, and where is it worse?
+
+    The bins are the same equal slices of the declared box that the report uses. Each bin is a smaller paired
+    comparison (same runs for A and B), so it has the same kind of interval, just wider because it has fewer runs.
+    """
+    meta_a, runs_a = read_runs(path_a)
+    _, runs_b = read_runs(path_b)
+    compare(path_a, path_b)                                    # raises if the two files cannot be paired
+    runs_a, runs_b = sorted(runs_a, key=lambda r: r["run"]), sorted(runs_b, key=lambda r: r["run"])
+    out = []
+    for name, (lo, hi) in meta_a["config"]["box"].items():
+        if hi <= lo:
+            continue
+        width = (hi - lo) / nbins
+        for i in range(nbins):
+            idx = [k for k, r in enumerate(runs_a)
+                   if min(nbins - 1, max(0, int((r["conditions"][name] - lo) / width))) == i]
+            if not idx:
+                continue
+            fa, fb = [int(runs_a[k]["fell"]) for k in idx], [int(runs_b[k]["fell"]) for k in idx]
+            diff, dlo, dhi = paired_difference(fa, fb)
+            out.append({"condition": name, "lo": lo + i * width, "hi": lo + (i + 1) * width, "n": len(idx),
+                        "falls_a": sum(fa), "falls_b": sum(fb), "diff": diff, "diff_lo": dlo, "diff_hi": dhi,
+                        "excludes_zero": dlo > 0 or dhi < 0})
+    return out
+
+
+def format_by_condition(rows: list) -> str:
+    flagged = sum(r["excludes_zero"] for r in rows)
+    lines = ["", "By condition (4 equal bins across each range; A minus B, paired; * = interval excludes zero)",
+             f"{'condition':<20}{'range':<16}{'runs':>5}{'A':>5}{'B':>5}   {'A-B points':<12}95% interval"]
+    for r in rows:
+        if r["falls_a"] + r["falls_b"] == 0:       # no information: a bootstrap here would show a fake "certain" interval
+            lines.append(f"{r['condition']:<20}{r['lo']:>6.2f} to {r['hi']:<6.2f}{r['n']:>5}{0:>5}{0:>5}   no falls in either policy")
+            continue
+        lines.append(f"{r['condition']:<20}{r['lo']:>6.2f} to {r['hi']:<6.2f}{r['n']:>5}{r['falls_a']:>5}{r['falls_b']:>5}   "
+                     f"{100 * r['diff']:+6.1f}{'*' if r['excludes_zero'] else ' ':<5} {100 * r['diff_lo']:+.1f} to {100 * r['diff_hi']:+.1f}")
+    lines.append(f"{len(rows)} bins were compared, so about {0.05 * len(rows):.1f} would look different by chance alone even if the two "
+                 f"policies were identical; {flagged} were flagged. Treat single flagged bins as leads to check, not findings. "
+                 "Each bin has few runs, so its interval is wide.")
+    return "\n".join(lines)
+
+
 def _name(policy: str) -> str:
     """Show only the file name of a policy path (full paths can reveal usernames and folder layouts)."""
     return os.path.basename(policy.replace("\\", "/")) if ("/" in policy or "\\" in policy) else policy

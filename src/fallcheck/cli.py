@@ -41,6 +41,7 @@ def main(argv=None):
     c = sub.add_parser("compare", help="compare two policies run on the SAME conditions (paired)")
     c.add_argument("runs_a"); c.add_argument("runs_b")
     c.add_argument("--out", help="also write the comparison to this text file")
+    c.add_argument("--by-condition", action="store_true", help="also compare inside each bin of each condition")
 
     a = p.parse_args(argv)
     try:
@@ -77,8 +78,10 @@ def _replay(a) -> int:
 
 
 def _compare(a) -> int:
-    from .compare import compare, format_comparison
+    from .compare import by_condition, compare, format_by_condition, format_comparison
     text = format_comparison(compare(a.runs_a, a.runs_b))
+    if a.by_condition:
+        text += "\n" + format_by_condition(by_condition(a.runs_a, a.runs_b))
     print(text)
     if a.out:
         with open(a.out, "w") as f:
