@@ -1,4 +1,4 @@
-# The command line: fallcheck run | replay | report.
+# The command line: fallcheck run | replay | report | compare.
 from __future__ import annotations
 
 import argparse
@@ -34,9 +34,13 @@ def main(argv=None):
     t = sub.add_parser("report", help="rebuild report.md / report.html from runs.jsonl")
     t.add_argument("runs_file")
 
+    c = sub.add_parser("compare", help="compare two policies run on the SAME conditions (paired)")
+    c.add_argument("runs_a"); c.add_argument("runs_b")
+    c.add_argument("--out", help="also write the comparison to this text file")
+
     a = p.parse_args(argv)
     try:
-        return {"run": _run, "replay": _replay, "report": _report}[a.cmd](a)
+        return {"run": _run, "replay": _replay, "report": _report, "compare": _compare}[a.cmd](a)
     except (ValueError, FileNotFoundError, ImportError) as e:   # friendly one-line errors for config mistakes
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -63,6 +67,16 @@ def _replay(a) -> int:
     print("reproduced exactly: " + ("YES (bit for bit)" if same else "NO - results differ from runs.jsonl "
           "(different MuJoCo/onnxruntime version, machine, or changed files?)"))
     return 0 if same else 1
+
+
+def _compare(a) -> int:
+    from .compare import compare, format_comparison
+    text = format_comparison(compare(a.runs_a, a.runs_b))
+    print(text)
+    if a.out:
+        with open(a.out, "w") as f:
+            f.write(text + "\n")
+    return 0
 
 
 def _report(a) -> int:

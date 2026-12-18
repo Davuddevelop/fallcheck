@@ -41,3 +41,23 @@ def bin_counts(values, fell, lo: float, hi: float, nbins: int = 4):
         rows[i][2] += 1
         rows[i][3] += int(f)
     return [tuple(r) for r in rows]
+
+
+def paired_difference(fell_a, fell_b, resamples: int = 10000, seed: int = 0):
+    """Fall rate of A minus fall rate of B, measured on the SAME conditions, with a 95% bootstrap interval.
+
+    Per run, d = (A fell) - (B fell) is -1, 0 or +1. The difference in rates is just the mean of d.
+    Bootstrap: pretend the n runs are the whole world, redraw n runs with replacement many times, and see how much
+    the mean of d wobbles. Because d only has three values, a redraw is a single multinomial draw over the three counts.
+    Returns (difference, low, high).
+    """
+    import numpy as np
+    d = np.asarray(fell_a, dtype=int) - np.asarray(fell_b, dtype=int)
+    n = len(d)
+    if n == 0 or n != len(fell_b):
+        raise ValueError("need the same, non-zero number of runs for A and B")
+    probs = [(d == v).sum() / n for v in (-1, 0, 1)]
+    counts = np.random.default_rng(seed).multinomial(n, probs, size=resamples)   # shape (resamples, 3)
+    means = (counts[:, 2] - counts[:, 0]) / n                                    # (#A-only falls - #B-only falls) / n
+    lo, hi = np.percentile(means, [2.5, 97.5])
+    return float(d.mean()), float(lo), float(hi)

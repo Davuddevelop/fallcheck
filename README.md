@@ -34,6 +34,7 @@ Use it on your own robot:
 fallcheck run --model my_robot.xml --policy policy.onnx --obs obs.yaml --runs 300
 fallcheck replay fallcheck_out/runs.jsonl --run 42
 fallcheck report fallcheck_out/runs.jsonl
+fallcheck compare out_a/runs.jsonl out_b/runs.jsonl     # two policies, same conditions
 ```
 
 or from Python:
@@ -116,6 +117,36 @@ Numbers can differ slightly on another machine, MuJoCo or onnxruntime version. B
 4. **You get** the fall rate with a 95% Wilson interval, a 4-bin breakdown per condition, a GIF of the worst fall, `report.md`, a
    self-contained `report.html`, and `runs.jsonl` with every run's conditions and seeds.
 
+### Comparing two policies
+
+To ask "is policy A better than policy B?", run both on the **same conditions** (same `--seed-sampling`, `--runs` and box) and compare the two `runs.jsonl` files:
+
+```
+fallcheck run --model examples/quadruped.xml --policy examples/policy.onnx   --obs examples/obs.yaml --out out_a
+fallcheck run --model examples/quadruped.xml --policy examples.policies:zero --obs examples/obs.yaml --out out_b
+fallcheck compare out_a/runs.jsonl out_b/runs.jsonl
+```
+
+Real output for the shipped policy against the do-nothing baseline (300 runs each):
+
+```
+A: policy.onnx
+B: examples.policies:zero
+
+A fell in 12/300 runs = 4.0%  (95% Wilson interval 2.3% to 6.9%)
+B fell in 30/300 runs = 10.0%  (95% Wilson interval 7.1% to 13.9%)
+
+On the same 300 conditions:  fell under both: 12   only A: 0   only B: 18   neither: 270
+
+Difference (A minus B): -6.0 percentage points, 95% paired-bootstrap interval -9.0 to -3.3
+The interval does not include zero: in this box, B fell more often.
+This compares the policies inside the declared box, in simulation. It says nothing about conditions outside it.
+```
+
+Pairing matters: because both policies see identical conditions, luck of the draw cancels, and only the runs where exactly one policy fell
+("only A", "only B") carry information. `compare` refuses files that were not run on identical conditions. The interval comes from a paired bootstrap
+(resampling the runs); see [docs/how-it-works.md](docs/how-it-works.md). Comparing in a declared box says nothing about conditions outside it.
+
 ### Requested versus delivered push (please read this)
 
 A push is applied as a constant force over a short window (default 0.05 s), so force = requested impulse ÷ window. But the policy
@@ -170,7 +201,7 @@ To retrain the example policy: `pip install ".[torch]" onnx` then `python exampl
 ## Roadmap
 
 - More observation terms and robot examples (e.g. from MuJoCo Menagerie).
-- A paired comparison mode: two policies on identical conditions, with the difference and its interval (today I did that by hand for the table above).
+- Per-condition breakdown inside `fallcheck compare` (which conditions does A fix, and which does it make worse?).
 - Optional noise on observations and actions.
 
 Want automatic search for the rarest failures and the smallest failing case? Join the waitlist: WAITLIST_URL_PLACEHOLDER

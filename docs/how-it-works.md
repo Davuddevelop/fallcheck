@@ -202,7 +202,27 @@ the result, including a fingerprint (hash) of the final robot state, with what w
 same machine with the same MuJoCo version; that is why MuJoCo is pinned to an exact version, and why every report prints the
 versions.
 
-## 10. What fallcheck cannot tell you
+## 10. Comparing two policies (`fallcheck compare`)
+
+You trained policy B and then a new policy A. A fell 12 times in 300 runs and B fell 30 times. Is A really better, or did it just get easier conditions?
+To remove that luck, run both on **identical conditions** (same sampling seed and box). Now every run is a pair, and there are four kinds:
+
+| | B stood | B fell |
+|---|---|---|
+| **A stood** | neither | only B |
+| **A fell** | only A | both |
+
+Runs where both stood, or both fell, say nothing about which policy is better; they are the same for the two. Only the "only A" and "only B" runs matter.
+The difference in fall rates is `(only A - only B) / n`. With 0 "only A" and 18 "only B" in 300 runs, that is `-18 / 300 = -6.0` percentage points.
+
+How wobbly is that number? Use the **bootstrap**: treat the 300 pairs as if they were the whole world, draw 300 pairs with replacement, recompute the difference,
+and repeat 10,000 times. The middle 95% of those differences is the interval. If it does not include zero, these runs show a difference in this box. If it does,
+they cannot tell the policies apart. The code is 10 lines in `stats.py: paired_difference`. `fallcheck compare` refuses to run if the two files were made with
+different conditions, because then the pairing would be meaningless.
+
+> **Check yourself:** A and B both fell in the same 20 runs and nowhere else. What is the difference, and what does that tell you about A versus B?
+
+## 11. What fallcheck cannot tell you
 
 - It **measures** falls inside the box you declared. It does **not prove** a robot or policy is safe, and it never uses
   words like "safe" or "verified".
@@ -219,4 +239,4 @@ versions.
 4. `sim.py`: one robot, one episode, the push, the fall rule.
 5. `policy.py`: loading ONNX / TorchScript / Python policies.
 6. `runner.py`: many episodes in parallel, `runs.jsonl`.
-7. `replay.py`, `report.py`, `cli.py`: replay, reports, command line.
+7. `replay.py`, `report.py`, `compare.py`, `cli.py`: replay, reports, paired comparison, command line.

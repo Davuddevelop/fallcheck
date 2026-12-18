@@ -46,3 +46,27 @@ def test_bin_counts():
 def test_wilson_rejects_zero_runs():
     with pytest.raises(ValueError):
         wilson_interval(0, 0)
+
+
+def test_paired_difference_basic_cases():
+    from fallcheck.stats import paired_difference
+    assert paired_difference([1, 1, 1, 1], [0, 0, 0, 0]) == (1.0, 1.0, 1.0)      # A always falls, B never
+    assert paired_difference([0, 1, 0, 1], [0, 1, 0, 1]) == (0.0, 0.0, 0.0)      # identical -> no difference at all
+    diff, lo, hi = paired_difference([1] * 12 + [0] * 288, [1] * 12 + [1] * 18 + [0] * 270)   # 18 runs fell only under B
+    assert diff == pytest.approx(-18 / 300)
+    assert lo < diff < hi and hi < 0                                              # interval excludes zero
+
+
+def test_paired_difference_is_reproducible_and_symmetric():
+    from fallcheck.stats import paired_difference
+    a, b = [1, 0, 0, 1, 0, 0, 1, 0] * 10, [0, 0, 1, 1, 0, 0, 0, 0] * 10
+    assert paired_difference(a, b) == paired_difference(a, b)
+    d1, lo1, hi1 = paired_difference(a, b)
+    d2, lo2, hi2 = paired_difference(b, a)
+    assert d1 == pytest.approx(-d2) and lo1 == pytest.approx(-hi2, abs=0.02) and hi1 == pytest.approx(-lo2, abs=0.02)
+
+
+def test_paired_difference_rejects_mismatched_lengths():
+    from fallcheck.stats import paired_difference
+    with pytest.raises(ValueError):
+        paired_difference([1, 0], [1])
