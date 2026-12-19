@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `docs/exporting-your-policy.md` and `examples/export_policy.py` (tested): how to export a PyTorch policy to ONNX with its normalisation inside, how to check the export, and the silent mistakes. TorchScript loading now gives a clear error on a PyTorch without `torch.jit.load` (2.16.0), and the docs recommend ONNX.
 - `fallcheck compare --by-condition`: the paired comparison inside each of 4 bins of each condition, with a note on how many bins would be flagged by chance alone. Bins where neither policy fell say so instead of showing an interval.
 - `fallcheck inspect --model robot.xml [--write obs.yaml]`: lists the floating base, the joints with exactly one actuator and their default angles, and the control rates that fit the timestep, and writes a starter `obs.yaml` (never overwrites a file). The starter file has `action.confirmed_order: false`, and every command refuses to use it until a human sets it to true, because the model's joint order may differ from the policy's output order and a mismatch runs without any error.
 - Example for the Unitree Go1 from MuJoCo Menagerie (`examples/go1/`): a setup script that clones the model at a fixed commit (nothing is copied into this repository), `obs.yaml`, a wider-box `obs_wide_box.yaml`, a trained `policy.onnx`, and `run.sh`. Menagerie and Unitree Robotics are credited in the README.

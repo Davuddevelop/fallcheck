@@ -240,7 +240,7 @@ Start with `fallcheck inspect --model my_robot.xml --write obs.yaml`. It reads t
 
 
 - **Model:** any MuJoCo MJCF `.xml` with a floating base (a free joint), a plane for the floor, and one actuator per controlled joint.
-- **Policy:** `.onnx` (onnxruntime), a TorchScript `.pt` (`pip install "fallcheck[torch]"`), or a Python function `module:function`.
+- **Policy:** `.onnx` (onnxruntime; recommended), a TorchScript `.pt` (`pip install "fallcheck[torch]"`; not loadable on PyTorch 2.16.0, which has no `torch.jit.load`), or a Python function `module:function`. How to export your own policy, and the mistakes that run without any error: [docs/exporting-your-policy.md](docs/exporting-your-policy.md).
 - **Observation terms** it can build: `base_ang_vel`, `projected_gravity`, `joint_pos` (relative to the default stance), `joint_vel`, `last_action`.
   If your policy needs something else, [open an issue](.github/ISSUE_TEMPLATE/new_robot_support.md).
 - Mismatches are the most common silent bug, so sizes are checked and unknown YAML keys are errors. For example:
@@ -263,6 +263,7 @@ Start with `fallcheck inspect --model my_robot.xml --write obs.yaml`. It reads t
 | `src/fallcheck/` | the tool (about 1,000 lines): `stats`, `config`, `sampling`, `sim`, `policy`, `runner`, `replay`, `report`, `cli` |
 | `examples/` | `quadruped.xml` (written from scratch), `obs.yaml`, `train_ppo.py` (about 150 lines), pre-trained `policy.onnx`, `quickstart.sh`; `go1/` (setup script, YAMLs and policy for the Menagerie Go1) |
 | `docs/how-it-works.md` | a beginner-friendly lesson: policies, observations, impulse and momentum, intervals |
+| `docs/exporting-your-policy.md` | getting your own policy into ONNX, and the mistakes that give wrong answers silently |
 | `tests/` | `pytest` suite (Wilson interval, impulse at 50 Hz, determinism, size checks, end-to-end) |
 
 To retrain the example policy: `pip install ".[torch]" onnx` then `python examples/train_ppo.py --minutes 10` (try `--seed 0` to see how much the seed matters).

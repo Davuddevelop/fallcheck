@@ -1,0 +1,71 @@
+# Getting your policy into fallcheck
+
+fallcheck needs one file that turns an observation (a list of numbers) into an action (a list of numbers).
+The reliable way is **ONNX**. This page shows how, and lists the mistakes that run without any error and give
+a wrong answer, which are the dangerous ones.
+
+## What fallcheck needs from your policy
+
+1. **One input vector, one output vector.** The input is the observation in the order `obs.yaml` lists it. The output
+   has one number per joint in `action.joints`. fallcheck always feeds a float32 array of shape `(1, n_inputs)`.
+2. **Everything your training did to the observation is inside the file.** A running mean and standard deviation
+   (for example `VecNormalize`), clipping, stacking of past steps: fallcheck only applies the per-term `scale`
+   numbers from `obs.yaml`, nothing else. If your training normalised observations and the exported file does not,
+   the robot sees different numbers than it was trained on, and nothing reports it.
+3. **The action is deterministic.** Export the mean of the action distribution, not a sample from it.
+
+## From PyTorch to ONNX
+
+`examples/export_policy.py` is a complete, tested example. The important part:
+
+```python
+model.eval()                                   # turn off training-only layers
+example = torch.zeros(1, n_obs)                # shape (1, n_obs): this fixes the input size
+torch.onnx.export(model, example, "policy.onnx",
+                  input_names=["obs"], output_names=["action"],
+                  opset_version=17, dynamo=False)
+```
+
+Put the normalisation inside `model.forward` (the example does) so it travels with the file.
+The example's network is **untrained**; it only demonstrates the steps. Run it with
+`python examples/export_policy.py` (needs `pip install "fallcheck[torch]" onnx`).
+
+**Prefer ONNX to TorchScript.** On PyTorch 2.16.0, the version this was tested with, `torch.jit.trace` and
+`torch.jit.load` were not available at all, while ONNX export and onnxruntime worked. fallcheck still accepts
+TorchScript `.pt` files if your PyTorch can load them, and says so clearly if it cannot.
+
+## Check the export before you trust it
+
+Feed the same observation to your original model and to the exported file; the outputs must agree.
+`check_against_torch` in the example does exactly that (it passes when they match to 1e-5).
+Then let fallcheck check the sizes: a mismatch stops with a message like
+`Size mismatch: the policy expects 45 inputs, but your observation layout builds 42: ...`.
+
+## Other frameworks
+
+- **Anything that can export ONNX** (PyTorch, and others with an ONNX exporter): use the same file route.
+- **Anything else**: give fallcheck a Python function, `--policy my_module:my_policy`. It takes a float32 vector and
+  returns a vector, for example:
+
+  ```python
+  # my_module.py
+  import numpy as np
+  def my_policy(obs):                  # obs: numpy float32 array, shape (n_obs,)
+      return np.asarray(run_my_model(obs))   # your model, already normalising and deterministic
+  ```
+
+  I have only tested the PyTorch-to-ONNX route and plain Python functions. JAX, Brax, Stable-Baselines3 and other
+  frameworks should work through one of these two routes, but I have not tried them.
+
+## The mistakes that run without any error
+
+| Mistake | What happens | How to catch it |
+|---|---|---|
+| Training used observation normalisation and the export does not | Policy sees numbers it never trained on | Compare outputs for the same observation, original vs exported |
+| Exported a sampled action, not the mean | Results change from run to run for no reason | Call the exported file twice with the same input: it must give the same output |
+| Joints in a different order than the policy outputs | Wrong leg gets each command | `fallcheck inspect` writes a starter file that refuses to run until you set `confirmed_order: true` |
+| `obs.yaml` terms or scales differ from training | Observation is wrong in a way sizes cannot reveal | Write the terms and scales down from your training code, line by line |
+| Control rate or action scale differs from training | Policy acts too fast, too slow, too big | Copy them from your training config |
+| Your policy needs inputs fallcheck cannot build (velocity commands, height scans, a gait clock) | It cannot run | fallcheck builds only `base_ang_vel`, `projected_gravity`, `joint_pos`, `joint_vel`, `last_action`. [Open an issue](../.github/ISSUE_TEMPLATE/new_robot_support.md) with what you need |
+
+If your policy was trained with a velocity command as an input, fallcheck cannot test it yet.
