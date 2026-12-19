@@ -273,8 +273,6 @@ To retrain the example policy: `pip install ".[torch]" onnx` then `python exampl
 - More observation terms and robots (the Unitree Go2 and others from MuJoCo Menagerie).
 - Optional noise on observations and actions.
 
-Want automatic search for the rarest failures and the smallest failing case? Join the waitlist: WAITLIST_URL_PLACEHOLDER
-
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE). The example robot and the example policies were written for this repository.
