@@ -15,9 +15,10 @@ fallcheck does that for MuJoCo robots and tells you how sure you can be of the c
 ## Quickstart
 
 ```
-git clone https://github.com/Davuddevelop/fallcheck && cd fallcheck
+git clone https://github.com/Davuddevelop/fallcheck
+cd fallcheck
 pip install -e .
-bash examples/quickstart.sh
+python examples/quickstart.py
 ```
 
 That checks a pre-trained policy on an example quadruped (300 runs, a few seconds) and opens the report. Real output:
@@ -44,10 +45,10 @@ Numbers can differ slightly on another machine or MuJoCo version.
 The same tool runs on the Unitree Go1 from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) (the model is downloaded by a script, not copied here):
 
 ```
-bash examples/go1/run.sh     # policy and do-nothing baseline, 600 runs each, about 25 s
+python examples/go1/run.py   # needs git: downloads the model, then 600 runs each for the policy and a do-nothing baseline, about 25 s
 ```
 
-Result: the example policy fell 43 times in 600 (7.2%, interval 5.4% to 9.5%); a robot that does nothing fell 85 times (14.2%). Details, and why the test box had to be widened for this robot: [docs/go1-example.md](docs/go1-example.md).
+The same commands work on Windows, macOS and Linux (the `.sh` versions are still there for bash). Result: the example policy fell 43 times in 600 (7.2%, interval 5.4% to 9.5%); a robot that does nothing fell 85 times (14.2%). Details, and why the test box had to be widened for this robot: [docs/go1-example.md](docs/go1-example.md).
 
 ## Use it on your own robot
 

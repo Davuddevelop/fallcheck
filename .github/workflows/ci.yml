@@ -19,3 +19,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1-mesa-dri
       - run: pip install -e ".[dev]"
       - run: pytest -q
+      - name: The quickstart runs end to end (no browser, no GIF)
+        run: python examples/quickstart.py --no-open
+        env:
+          MUJOCO_GL: disabled

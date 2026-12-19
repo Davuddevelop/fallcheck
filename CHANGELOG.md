@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `examples/quickstart.py` and `examples/go1/run.py`: the same examples without bash, for Windows, macOS and Linux (the README now uses them; the `.sh` files remain). CI runs the quickstart end to end. Tested here on Linux only.
 - **report.html rewritten around a plain answer.** It now opens with "N of M runs fell", a strip with one square per run, and a "What stands out" section that names the range of a condition where the robot fell clearly more than elsewhere (the 95% interval of that range lies entirely above the interval of all other runs; ranges with fewer than 3 falls are never reported). The seven per-condition charts and the test box moved into collapsed sections. The old text referred to "the test box above" although none was shown; the box is now listed.
 - New observation term `command`: a constant list of numbers (for example a velocity command of zeros) added to the observation. Tested on the example robot only.
 - `--runs 0` and a missing model file give a clear error instead of a traceback. Progress prints a plain line every 10% when output is not a terminal. "1 fall" instead of "1 falls".
