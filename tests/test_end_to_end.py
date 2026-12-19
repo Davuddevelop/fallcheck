@@ -1,5 +1,6 @@
 # One short end-to-end run on the example robot: run, files, report, and bit-for-bit replay.
 import os
+import re
 
 from conftest import MODEL, OBS
 from fallcheck import check
