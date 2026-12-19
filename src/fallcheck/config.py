@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import yaml
 
 # Observation terms fallcheck knows how to build, and their size. "n" = number of action joints.
-KNOWN_TERMS = {"base_ang_vel": 3, "projected_gravity": 3, "joint_pos": "n", "joint_vel": "n", "last_action": "n",
+KNOWN_TERMS = {"base_lin_vel": 3, "base_ang_vel": 3, "projected_gravity": 3, "joint_pos": "n", "joint_vel": "n", "last_action": "n",
                "command": "value"}      # "value" = as many numbers as the constant listed in the YAML (e.g. a velocity command)
 
 # The conditions the test box varies, in a fixed order (the order is part of the sampling seed logic).
@@ -56,6 +56,7 @@ class Config:
     init_noise_rad: float
     policy_noise_std: float
     command: list = field(default_factory=list)   # the constant numbers of the `command` term, if there is one
+    lin_vel_site: str = ""                          # optional: measure base_lin_vel at this site (like an IMU velocimeter)
     resolved: dict = field(repr=False, default_factory=dict)   # the full merged settings
     hash: str = ""                                              # short fingerprint of `resolved`
 
@@ -98,12 +99,12 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
     cfg = _merge(DEFAULTS, user)
 
     # --- observation layout ---
-    terms, command = [], []
+    terms, command, lin_vel_site = [], [], ""
     for item in raw["observation"]:
         name = item.get("term") if isinstance(item, dict) else None
         if name not in KNOWN_TERMS:
             raise ValueError(f"{path}: unknown observation term {name!r}. Known: {sorted(KNOWN_TERMS)}")
-        extra = set(item) - {"term", "scale"} - ({"value"} if name == "command" else set())
+        extra = set(item) - {"term", "scale"} - ({"value"} if name == "command" else set()) - ({"site"} if name == "base_lin_vel" else set())
         if extra:
             raise ValueError(f"{path}: observation term '{name}' has unknown keys {sorted(extra)}")
         if name == "command":
@@ -113,6 +114,10 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
             if not isinstance(value, list) or not value or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value):
                 raise ValueError(f"{path}: the 'command' term needs a list of numbers, for example  value: [0.0, 0.0, 0.0]  (a velocity command of zero = stand still)")
             command = [float(v) for v in value]
+        if name == "base_lin_vel" and "site" in item:
+            if not isinstance(item["site"], str) or not item["site"]:
+                raise ValueError(f"{path}: base_lin_vel 'site' must be the name of a site in the model")
+            lin_vel_site = item["site"]
         terms.append((name, float(item.get("scale", 1.0))))
 
     # --- action layout ---
@@ -138,12 +143,14 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
         if len(rng) != 2 or rng[0] > rng[1]:
             raise ValueError(f"{path}: box.{name} must be [low, high] with low <= high, got {rng}")
 
-    resolved = {**cfg, "observation": [({"term": n, "scale": s, "value": command} if n == "command" else {"term": n, "scale": s}) for n, s in terms],
+    resolved = {**cfg, "observation": [({"term": n, "scale": s, "value": command} if n == "command" else
+                                       {"term": n, "scale": s, "site": lin_vel_site} if (n == "base_lin_vel" and lin_vel_site) else
+                                       {"term": n, "scale": s}) for n, s in terms],
                 "action": {"scale": float(act["scale"]), "joints": dict(joints)}}
     digest = hashlib.sha256(json.dumps(resolved, sort_keys=True).encode()).hexdigest()[:12]
     return Config(
         base_body=cfg["robot"]["base_body"], init_height=float(cfg["robot"]["init_height"]),
-        obs_terms=terms, command=command, joint_names=list(joints), default_pos=[float(v) for v in joints.values()],
+        obs_terms=terms, command=command, lin_vel_site=lin_vel_site, joint_names=list(joints), default_pos=[float(v) for v in joints.values()],
         action_scale=float(act["scale"]), rate_hz=float(cfg["control"]["rate_hz"]),
         box={k: (float(v[0]), float(v[1])) for k, v in cfg["box"].items()},
         push_window_s=float(cfg["push"]["window_s"]),

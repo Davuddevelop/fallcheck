@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- New observation term `base_lin_vel`: the base's linear velocity in the body frame, or at a named site (`{term: base_lin_vel, site: imu}`) like an IMU velocimeter.
+- `examples/playground_go1/`: runs a third-party MuJoCo Playground Go1 policy (not trained here). The files are downloaded at a fixed revision with SHA-256 checks. A layout check commands 0.5 m/s forward and measured 0.46 m/s. A test covers it when the files are present.
 - `examples/quickstart.py` and `examples/go1/run.py`: the same examples without bash, for Windows, macOS and Linux (the README now uses them; the `.sh` files remain). CI runs the quickstart end to end. Tested here on Linux only.
 - **report.html rewritten around a plain answer.** It now opens with "N of M runs fell", a strip with one square per run, and a "What stands out" section that names the range of a condition where the robot fell clearly more than elsewhere (the 95% interval of that range lies entirely above the interval of all other runs; ranges with fewer than 3 falls are never reported). The seven per-condition charts and the test box moved into collapsed sections. The old text referred to "the test box above" although none was shown; the box is now listed.
 - New observation term `command`: a constant list of numbers (for example a velocity command of zeros) added to the observation. Tested on the example robot only.

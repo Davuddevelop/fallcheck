@@ -50,6 +50,12 @@ python examples/go1/run.py   # needs git: downloads the model, then 600 runs eac
 
 The same commands work on Windows, macOS and Linux (the `.sh` versions are still there for bash). Result: the example policy fell 43 times in 600 (7.2%, interval 5.4% to 9.5%); a robot that does nothing fell 85 times (14.2%). Details, and why the test box had to be widened for this robot: [docs/go1-example.md](docs/go1-example.md).
 
+### A policy fallcheck did not train
+
+`python examples/playground_go1/run.py` downloads a Go1 walking policy made by a third party (MuJoCo Playground, trained with JAX/Brax, MIT licence, by "happynood" on Hugging Face; the files are fetched at a fixed revision and checksummed, not copied here) and runs it through fallcheck.
+Its observation has 48 numbers, including a velocity command and body velocity, so it uses the `base_lin_vel` and `command` inputs. As a layout check, the script commands it to walk at 0.5 m/s and measures what happens: it moved at 0.46 m/s. A wrong layout would not walk.
+Fall rates from this policy are not published here: the policy is someone else's research artifact, trained for a different purpose, and its author has not seen these tests.
+
 ## Use it on your own robot
 
 ```
@@ -69,7 +75,7 @@ print(result.falls, result.n, result.interval)
 
 - **Model:** a MuJoCo `.xml` with a floating base (a free joint), a plane for the floor, and one actuator per controlled joint.
 - **Policy:** an ONNX file (recommended), a TorchScript `.pt`, or a Python function `module:function`. How to export yours, and the mistakes that run without any error: [docs/exporting-your-policy.md](docs/exporting-your-policy.md).
-- **What the policy can see:** `base_ang_vel`, `projected_gravity`, `joint_pos`, `joint_vel`, `last_action`, and a constant `command` (for example `{term: command, value: [0.0, 0.0, 0.0]}`, a velocity command of zero meaning "stand still"). If yours needs something else (a height scan, a gait clock), [open an issue](.github/ISSUE_TEMPLATE/new_robot_support.md). The `command` term has been tested on the example robot only, not yet on a third-party policy.
+- **What the policy can see:** `base_lin_vel` (optionally measured at a named site, like an IMU), `base_ang_vel`, `projected_gravity`, `joint_pos`, `joint_vel`, `last_action`, and a constant `command` (for example `{term: command, value: [0.0, 0.0, 0.0]}`, a velocity command of zero meaning "stand still"). If yours needs something else (a height scan, a gait clock), [open an issue](.github/ISSUE_TEMPLATE/new_robot_support.md). The `command` and `base_lin_vel` terms have been checked against one third-party policy (above).
 - **Joint order matters.** `inspect` lists joints in the model's order, which may not be your policy's output order, and a wrong order runs without any error. So the starter file says `confirmed_order: false` and fallcheck refuses to run until you check the order and set it to `true`.
 - **Sizes are checked.** For example: `Size mismatch: the policy expects 45 inputs, but your observation layout builds 42: base_ang_vel(3) + projected_gravity(3) + joint_pos(12) + joint_vel(12) + last_action(12) = 42`.
 

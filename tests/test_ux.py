@@ -71,3 +71,25 @@ def test_command_term_mistakes_are_explained(tmp_path):
         path.write_text(base.replace("observation:\n", "observation:\n" + bad + "\n", 1))
         with pytest.raises(ValueError, match=msg):
             load_config(str(path))
+
+
+def test_base_lin_vel_is_the_body_frame_velocity_and_validates_its_site(tmp_path):
+    from conftest import conditions
+    lines = open(OBS).read().split("\n")
+    i = next(k for k, ln in enumerate(lines) if ln.startswith("observation:"))
+    lines.insert(i + 1, "  - {term: base_lin_vel, scale: 1.0}")
+    path = tmp_path / "obs.yaml"
+    path.write_text("\n".join(lines))
+    cfg = load_config(str(path))
+    assert cfg.obs_dim == 45 and cfg.describe_obs().startswith("base_lin_vel(3)")
+    env = Env(MODEL, cfg)
+    env.reset(conditions(), 0)
+    env.data.qvel[env.base_dof:env.base_dof + 3] = [1.0, 0.0, 0.0]     # moving 1 m/s along world x
+    import mujoco
+    mujoco.mj_forward(env.model, env.data)
+    R = env.data.xmat[env.base].reshape(3, 3)
+    assert np.allclose(env.observe()[:3], R.T @ np.array([1.0, 0.0, 0.0]), atol=1e-6)
+    bad = tmp_path / "bad.yaml"
+    bad.write_text("\n".join(lines).replace("{term: base_lin_vel, scale: 1.0}", "{term: base_lin_vel, site: nope}"))
+    with pytest.raises(ValueError, match="no site called 'nope'"):
+        Env(MODEL, load_config(str(bad)))

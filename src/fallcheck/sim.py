@@ -59,6 +59,11 @@ class Env:
         jid = m.body_jntadr[self.base]
         if m.body_jntnum[self.base] != 1 or m.jnt_type[jid] != mujoco.mjtJoint.mjJNT_FREE:
             raise ValueError(f"Body '{cfg.base_body}' must have exactly one free joint (a floating base).")
+        self.lin_vel_site = -1
+        if cfg.lin_vel_site:
+            self.lin_vel_site = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_SITE, cfg.lin_vel_site)
+            if self.lin_vel_site < 0:
+                raise ValueError(f"Model has no site called '{cfg.lin_vel_site}' (base_lin_vel site in the YAML).")
         self.base_qpos = m.jnt_qposadr[jid]                # 7 numbers: x y z + quaternion
         self.base_dof = m.jnt_dofadr[jid]                  # 6 numbers: linear vel, then angular vel
         self.qadr, self.dadr, self.act = [], [], []
@@ -130,7 +135,14 @@ class Env:
     def observe(self) -> np.ndarray:
         d = self.data
         R = d.xmat[self.base].reshape(3, 3)                # body -> world rotation
+        if self.lin_vel_site >= 0:       # velocity of that site, in the site's own frame (what an IMU velocimeter reads)
+            res = np.zeros(6)
+            mujoco.mj_objectVelocity(self.model, d, mujoco.mjtObj.mjOBJ_SITE, self.lin_vel_site, res, 1)
+            lin = res[3:6]
+        else:                            # velocity of the base body's origin, in the body frame
+            lin = R.T @ d.qvel[self.base_dof:self.base_dof + 3]
         parts = {
+            "base_lin_vel": lin,
             "base_ang_vel": d.qvel[self.base_dof + 3:self.base_dof + 6],   # already in the body frame
             "projected_gravity": R.T @ GRAVITY_DIR,                          # world down, seen from the body
             "joint_pos": d.qpos[self.qadr] - self.default,
