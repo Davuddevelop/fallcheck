@@ -12,7 +12,7 @@ def test_short_run_writes_files_and_replays_exactly(tmp_path):
     assert res.n == 6
     for name in ("runs.jsonl", "report.md", "report.html"):
         assert os.path.getsize(os.path.join(out, name)) > 0
-    assert "falls in 6 runs" in open(os.path.join(out, "report.md")).read()
+    assert re.search(r"fall(s)? in 6 runs", open(os.path.join(out, "report.md")).read())
     for run in (0, 3):
         _, same = replay_case(os.path.join(out, "runs.jsonl"), run)
         assert same                                   # bit-for-bit on this machine

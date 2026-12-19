@@ -56,7 +56,7 @@ def _run(a) -> int:
     res = check(a.model, a.policy, a.obs, runs=a.runs, out_dir=a.out, seed_sampling=a.seed_sampling,
                 seed_sim=a.seed_sim, seed_policy=a.seed_policy, workers=a.workers, render=not a.no_render)
     lo, hi = res.interval
-    print(f"\n{res.falls} falls in {res.n} runs = {100 * res.rate:.1f}%   (95% Wilson interval {100 * lo:.1f}% to {100 * hi:.1f}%)")
+    print(f"\n{res.falls} {'fall' if res.falls == 1 else 'falls'} in {res.n} {'run' if res.n == 1 else 'runs'} = {100 * res.rate:.1f}%   (95% Wilson interval {100 * lo:.1f}% to {100 * hi:.1f}%)")
     if res.falls == 0:
         print(zero_fall_message(res.n))
     print("This is a measured rate inside the declared test box, in simulation. It is not a safety proof.")

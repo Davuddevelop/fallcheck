@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **report.html rewritten around a plain answer.** It now opens with "N of M runs fell", a strip with one square per run, and a "What stands out" section that names the range of a condition where the robot fell clearly more than elsewhere (the 95% interval of that range lies entirely above the interval of all other runs; ranges with fewer than 3 falls are never reported). The seven per-condition charts and the test box moved into collapsed sections. The old text referred to "the test box above" although none was shown; the box is now listed.
+- New observation term `command`: a constant list of numbers (for example a velocity command of zeros) added to the observation. Tested on the example robot only.
+- `--runs 0` and a missing model file give a clear error instead of a traceback. Progress prints a plain line every 10% when output is not a terminal. "1 fall" instead of "1 falls".
 - README shortened to the essentials; the long example write-ups moved to `docs/example-results.md`, `docs/go1-example.md` and `docs/comparing-policies.md` (numbers unchanged). The "training is luck-sensitive" paragraph was reworded.
 - `docs/exporting-your-policy.md` and `examples/export_policy.py` (tested): how to export a PyTorch policy to ONNX with its normalisation inside, how to check the export, and the silent mistakes. TorchScript loading now gives a clear error on a PyTorch without `torch.jit.load` (2.16.0), and the docs recommend ONNX.
 - `fallcheck compare --by-condition`: the paired comparison inside each of 4 bins of each condition, with a note on how many bins would be flagged by chance alone. Bins where neither policy fell say so instead of showing an interval.

@@ -71,6 +71,10 @@ def check(model: str, policy: str, obs: str, runs: int = 300, out_dir: str | Non
           seed_sampling: int = 0, seed_sim: int = 0, seed_policy: int = 0,
           workers: int | None = None, render: bool = True, progress: bool = True) -> Result:
     """Run `runs` episodes of `policy` on `model` under the test box in `obs`. Returns a Result."""
+    if runs < 1:
+        raise ValueError(f"--runs must be at least 1, got {runs}.")
+    if not os.path.exists(model):
+        raise FileNotFoundError(f"Model file not found: {model}")
     cfg = load_config(obs)
     env = Env(model, cfg)                                   # fails early on a bad model / joint names
     pol = load_policy(policy)
@@ -89,7 +93,7 @@ def check(model: str, policy: str, obs: str, runs: int = 300, out_dir: str | Non
         with mp.get_context("spawn").Pool(workers, _init_worker, (model, obs, policy)) as pool:
             for k, res in enumerate(pool.imap(_one_run, tasks, chunksize=2)):
                 results.append(res); _progress(progress, k + 1, runs, results)
-    if progress:
+    if progress and sys.stderr.isatty():
         print(file=sys.stderr)
 
     meta = {"type": "meta", **environment_info(), "config_hash": cfg.hash, "config": cfg.resolved,
@@ -119,9 +123,18 @@ def _dry_run(env, pol, cfg, task):
 
 
 def _progress(show, done, total, results):
-    if show and (done % 5 == 0 or done == total):
-        falls = sum(r["fell"] for r in results)
-        print(f"\r  {done}/{total} runs ({100 * done // total}%)  falls so far: {falls}", end="", file=sys.stderr, flush=True)
+    """On a terminal: one line that updates. In a log or pipe: a plain line every 10%, so the file stays readable."""
+    if not show:
+        return
+    falls = sum(r["fell"] for r in results)
+    msg = f"  {done}/{total} runs ({100 * done // total}%)  falls so far: {falls}"
+    if sys.stderr.isatty():
+        if done % 5 == 0 or done == total:
+            print("\r" + msg, end="", file=sys.stderr, flush=True)
+    else:
+        step = max(1, total // 10)
+        if done % step == 0 or done == total:
+            print(msg, file=sys.stderr, flush=True)
 
 
 def write_runs(path: str, meta: dict, runs: list):

@@ -10,7 +10,8 @@ from dataclasses import dataclass, field
 import yaml
 
 # Observation terms fallcheck knows how to build, and their size. "n" = number of action joints.
-KNOWN_TERMS = {"base_ang_vel": 3, "projected_gravity": 3, "joint_pos": "n", "joint_vel": "n", "last_action": "n"}
+KNOWN_TERMS = {"base_ang_vel": 3, "projected_gravity": 3, "joint_pos": "n", "joint_vel": "n", "last_action": "n",
+               "command": "value"}      # "value" = as many numbers as the constant listed in the YAML (e.g. a velocity command)
 
 # The conditions the test box varies, in a fixed order (the order is part of the sampling seed logic).
 CONDITIONS = ("push_impulse", "push_yaw_deg", "push_time", "slope_deg",
@@ -54,6 +55,7 @@ class Config:
     duration_s: float
     init_noise_rad: float
     policy_noise_std: float
+    command: list = field(default_factory=list)   # the constant numbers of the `command` term, if there is one
     resolved: dict = field(repr=False, default_factory=dict)   # the full merged settings
     hash: str = ""                                              # short fingerprint of `resolved`
 
@@ -61,14 +63,18 @@ class Config:
     def n_actions(self) -> int:
         return len(self.joint_names)
 
+    def term_size(self, name: str) -> int:
+        size = KNOWN_TERMS[name]
+        if isinstance(size, int):
+            return size
+        return len(self.command) if size == "value" else self.n_actions
+
     @property
     def obs_dim(self) -> int:
-        return sum(KNOWN_TERMS[n] if isinstance(KNOWN_TERMS[n], int) else self.n_actions
-                   for n, _ in self.obs_terms)
+        return sum(self.term_size(n) for n, _ in self.obs_terms)
 
     def describe_obs(self) -> str:
-        parts = [f"{n}({KNOWN_TERMS[n] if isinstance(KNOWN_TERMS[n], int) else self.n_actions})"
-                 for n, _ in self.obs_terms]
+        parts = [f"{n}({self.term_size(n)})" for n, _ in self.obs_terms]
         return " + ".join(parts) + f" = {self.obs_dim}"
 
 
@@ -92,14 +98,21 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
     cfg = _merge(DEFAULTS, user)
 
     # --- observation layout ---
-    terms = []
+    terms, command = [], []
     for item in raw["observation"]:
         name = item.get("term") if isinstance(item, dict) else None
         if name not in KNOWN_TERMS:
             raise ValueError(f"{path}: unknown observation term {name!r}. Known: {sorted(KNOWN_TERMS)}")
-        extra = set(item) - {"term", "scale"}
+        extra = set(item) - {"term", "scale"} - ({"value"} if name == "command" else set())
         if extra:
             raise ValueError(f"{path}: observation term '{name}' has unknown keys {sorted(extra)}")
+        if name == "command":
+            if command:
+                raise ValueError(f"{path}: the 'command' term can appear only once")
+            value = item.get("value")
+            if not isinstance(value, list) or not value or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value):
+                raise ValueError(f"{path}: the 'command' term needs a list of numbers, for example  value: [0.0, 0.0, 0.0]  (a velocity command of zero = stand still)")
+            command = [float(v) for v in value]
         terms.append((name, float(item.get("scale", 1.0))))
 
     # --- action layout ---
@@ -125,12 +138,12 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
         if len(rng) != 2 or rng[0] > rng[1]:
             raise ValueError(f"{path}: box.{name} must be [low, high] with low <= high, got {rng}")
 
-    resolved = {**cfg, "observation": [{"term": n, "scale": s} for n, s in terms],
+    resolved = {**cfg, "observation": [({"term": n, "scale": s, "value": command} if n == "command" else {"term": n, "scale": s}) for n, s in terms],
                 "action": {"scale": float(act["scale"]), "joints": dict(joints)}}
     digest = hashlib.sha256(json.dumps(resolved, sort_keys=True).encode()).hexdigest()[:12]
     return Config(
         base_body=cfg["robot"]["base_body"], init_height=float(cfg["robot"]["init_height"]),
-        obs_terms=terms, joint_names=list(joints), default_pos=[float(v) for v in joints.values()],
+        obs_terms=terms, command=command, joint_names=list(joints), default_pos=[float(v) for v in joints.values()],
         action_scale=float(act["scale"]), rate_hz=float(cfg["control"]["rate_hz"]),
         box={k: (float(v[0]), float(v[1])) for k, v in cfg["box"].items()},
         push_window_s=float(cfg["push"]["window_s"]),

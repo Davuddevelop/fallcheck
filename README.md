@@ -68,7 +68,7 @@ print(result.falls, result.n, result.interval)
 
 - **Model:** a MuJoCo `.xml` with a floating base (a free joint), a plane for the floor, and one actuator per controlled joint.
 - **Policy:** an ONNX file (recommended), a TorchScript `.pt`, or a Python function `module:function`. How to export yours, and the mistakes that run without any error: [docs/exporting-your-policy.md](docs/exporting-your-policy.md).
-- **What the policy can see:** `base_ang_vel`, `projected_gravity`, `joint_pos`, `joint_vel`, `last_action`. If yours needs something else (velocity commands, a height scan), [open an issue](.github/ISSUE_TEMPLATE/new_robot_support.md).
+- **What the policy can see:** `base_ang_vel`, `projected_gravity`, `joint_pos`, `joint_vel`, `last_action`, and a constant `command` (for example `{term: command, value: [0.0, 0.0, 0.0]}`, a velocity command of zero meaning "stand still"). If yours needs something else (a height scan, a gait clock), [open an issue](.github/ISSUE_TEMPLATE/new_robot_support.md). The `command` term has been tested on the example robot only, not yet on a third-party policy.
 - **Joint order matters.** `inspect` lists joints in the model's order, which may not be your policy's output order, and a wrong order runs without any error. So the starter file says `confirmed_order: false` and fallcheck refuses to run until you check the order and set it to `true`.
 - **Sizes are checked.** For example: `Size mismatch: the policy expects 45 inputs, but your observation layout builds 42: base_ang_vel(3) + projected_gravity(3) + joint_pos(12) + joint_vel(12) + last_action(12) = 42`.
 

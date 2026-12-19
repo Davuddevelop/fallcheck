@@ -136,6 +136,7 @@ class Env:
             "joint_pos": d.qpos[self.qadr] - self.default,
             "joint_vel": d.qvel[self.dadr],
             "last_action": self.last_action,
+            "command": np.asarray(self.cfg.command, dtype=np.float64),     # constant, set in the YAML (0 = stand still)
         }
         return np.concatenate([parts[n] * s for n, s in self.cfg.obs_terms]).astype(np.float32)
 
