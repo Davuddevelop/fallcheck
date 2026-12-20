@@ -1,0 +1,9 @@
+name: go1-menagerie
+kind: quadruped
+simulator: mujoco
+model: Unitree Go1 from MuJoCo Menagerie, fetched by examples/go1/setup.sh (check its licence there)
+obs: [examples/go1/obs.yaml, examples/go1/obs_wide_box.yaml]
+policy: examples/go1/policy.onnx (trained for this repo)
+checked: obs files load; example runs reproduce the numbers in docs/example-results.md
+not_checked: joint order against any policy other than the bundled one; real hardware
+contributed_by: Davuddevelop

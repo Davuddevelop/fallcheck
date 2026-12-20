@@ -1,0 +1,9 @@
+name: quadruped-example
+kind: quadruped
+simulator: mujoco
+model: examples/quadruped.xml (written for this repo, same licence as the repo)
+obs: [examples/obs.yaml]
+policy: examples/policy.onnx (trained for this repo, a demonstration, not a good policy)
+checked: obs file loads; runs end to end in CI (quickstart)
+not_checked: nothing about real hardware
+contributed_by: Davuddevelop

@@ -31,3 +31,5 @@ Rendering the replay GIF needs OpenGL. On headless Linux: `sudo apt install libe
 ## Adding support for a new robot
 
 Open a "new robot support" issue and include the MJCF (or a link and its licence), the joint names, and the observation layout your policy was trained with. Robot-specific files go in `examples/`, never in the core package.
+
+A robot card (`robots/<name>/card.yaml`, see `robots/README.md`) is the lightest way to contribute: it records which files describe a robot and what has and has not been checked. `pytest tests/test_robot_cards.py` must pass.

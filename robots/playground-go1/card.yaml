@@ -1,0 +1,9 @@
+name: playground-go1
+kind: quadruped
+simulator: mujoco
+model: MuJoCo Playground Go1 scene, fetched at a pinned revision by examples/playground_go1/fetch.py
+obs: [examples/playground_go1/obs_stand.yaml, examples/playground_go1/obs_walk.yaml]
+policy: a third-party policy fetched by the same script (MIT); its author has not agreed to published fall rates, so none are listed
+checked: layout check, commanded 0.5 m/s forward measured 0.46 m/s
+not_checked: anything on real hardware
+contributed_by: Davuddevelop
