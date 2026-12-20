@@ -5,6 +5,7 @@ import base64
 import html
 import os
 
+from ._sky import SKY_PNG_B64
 from .config import CONDITIONS
 from .stats import bin_counts, wilson_interval, zero_fall_message
 
@@ -204,68 +205,113 @@ def _chart(s: dict, name: str) -> str:
 
 
 def _dot_strip(meta_rows: list) -> str:
-    """One small square per run, in run order: red = fell. Shows the count at a glance, with no numbers to read."""
+    """One dot per run, in run order: orange with a ring = fell. Shows the count at a glance, with no numbers to read."""
     n = len(meta_rows)
     if n > 1000:
         return ""
     cols = 50
     rows = (n + cols - 1) // cols
-    cell = 12
+    cell = 14
     parts = [f'<svg class="dots" viewBox="0 0 {cols * cell} {rows * cell}" role="img" '
              f'aria-label="{sum(r["fell"] for r in meta_rows)} of {n} runs fell">']
     for i, r in enumerate(meta_rows):
         cls = "fell" if r["fell"] else "ok"
-        parts.append(f'<rect class="{cls}" x="{(i % cols) * cell + 1}" y="{(i // cols) * cell + 1}" width="{cell - 3}" height="{cell - 3}" rx="2">'
-                     f'<title>run {r["run"]}: {"fell" if r["fell"] else "stayed up"}</title></rect>')
+        cx, cy = (i % cols) * cell + cell / 2, (i // cols) * cell + cell / 2
+        ring = f'<circle class="ring" cx="{cx}" cy="{cy}" r="{cell / 2 - 0.2}"/>' if r["fell"] else ""
+        parts.append(f'{ring}<circle class="{cls}" cx="{cx}" cy="{cy}" r="{cell / 2 - 2.6}">'
+                     f'<title>run {r["run"]}: {"fell" if r["fell"] else "stayed up"}</title></circle>')
     return "".join(parts) + "</svg>"
+
+
+def _chips(s: dict) -> str:
+    c, w = s["worst"]["conditions"], s["worst"]
+    items = [("push", f"{c['push_impulse']:.1f} N*s requested"), ("delivered", f"{w['delivered_impulse']:.1f} N*s"),
+             ("direction", f"{c['push_yaw_deg']:.0f} deg"), ("at", f"{c['push_time']:.2f} s"),
+             ("slope", f"{c['slope_deg']:.1f} deg"), ("payload", f"{c['payload_kg']:.2f} kg"),
+             ("friction", f"{c['friction']:.2f}"), ("motors", f"{c['motor_weakness_pct']:.0f}% weaker")]
+    return "".join(f'<div class="chip"><span>{html.escape(k)}</span>{html.escape(v)}</div>' for k, v in items)
+
+
+def _spread(s: dict, name: str) -> float:
+    rates = [r[4] for r in _table_rows(s, name) if r[2]]
+    return max(rates) - min(rates) if rates else 0.0
 
 
 def html_page(meta: dict, s: dict, gif, rows=None) -> str:
     e = html.escape
-    sections = []
-    for name in CONDITIONS:
+    order = sorted(CONDITIONS, key=lambda nm: -_spread(s, nm))          # the conditions that matter most come first
+    cards = []
+    for name in order:
         label, unit = LABELS[name]
         trs = "".join(f"<tr><td>{lo:.2f} to {hi:.2f}</td><td>{n}</td><td>{falls}</td><td>{_pct(rate)}</td><td>{_pct(a)} to {_pct(b)}</td></tr>"
                       for lo, hi, n, falls, rate, a, b in _table_rows(s, name))
-        sections.append(f'<section class="card"><h3>{e(label)} <small>{e(unit)}</small></h3>{_chart(s, name)}'
-                        f'<table><tr><th>range</th><th>runs</th><th>falls</th><th>rate</th><th>95% interval</th></tr>{trs}</table></section>')
+        cards.append(f'<section class="card"><h3>{e(label)} <small>{e(unit)}</small></h3>{_chart(s, name)}'
+                     f'<table><tr><th>range</th><th>runs</th><th>falls</th><th>rate</th><th>95% interval</th></tr>{trs}</table></section>')
     img = ""
     if gif:
         with open(gif, "rb") as f:
-            img = f'<img alt="replay of the worst fall" src="data:image/gif;base64,{base64.b64encode(f.read()).decode()}">'
+            img = f'<img class="replay" alt="replay of the worst fall" src="data:image/gif;base64,{base64.b64encode(f.read()).decode()}">'
     box = "".join(f"<tr><td>{e(a)}</td><td>{e(b)}</td></tr>" for a, b in _box_rows(meta))
     lead = "".join(f"<li>{e(t)}</li>" for t in lead_sentences(s))
     dots = _dot_strip(rows) if rows else ""
+    head = (f"Fastest fall: run {s['worst']['run']}, {s['worst']['fall_time']:.2f} s into the episode." if s["worst_is_fall"] else
+            f"No run fell. Closest call: run {s['worst']['run']}, tilted {s['worst']['max_tilt_deg']:.1f} degrees at most.")
+    cmd = f"fallcheck replay runs.jsonl --run {s['worst']['run']}"
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>fallcheck report</title><style>
-:root{{--bg:#fff;--ink:#16202a;--muted:#5f6b78;--card:#f3f5f8;--bar:#c2410c;--ok:#c9d1d9;--line:#dde2e8}}
-@media (prefers-color-scheme:dark){{:root{{--bg:#12181f;--ink:#e6ebf0;--muted:#97a3b0;--card:#1c242d;--bar:#fb923c;--ok:#33404d;--line:#2b353f}}}}
+:root{{--bg:#0b0714;--panel:#120d20;--ink:#eceaf5;--muted:#9a94b4;--line:#2a2342;--ok:#4a4560;--fall:#ff7a14;--bar:#ff7a14;--card:#161027;color-scheme:dark}}
+@media (prefers-color-scheme:light){{:root{{--bg:#f6f4fb;--panel:#ffffff;--ink:#17122a;--muted:#5d5878;--line:#dcd7ea;--ok:#c3bdd6;--fall:#d4570a;--bar:#d4570a;--card:#ffffff;color-scheme:light}}}}
 *{{box-sizing:border-box}}
-body{{margin:0 auto;max-width:820px;padding:28px 16px 48px;background:var(--bg);color:var(--ink);font:17px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}}
-h1{{font-size:.95rem;font-weight:600;color:var(--muted);margin:0 0 14px;letter-spacing:.04em;text-transform:uppercase}}
-.answer{{font-size:clamp(2rem,7vw,3.2rem);line-height:1.1;font-weight:750;letter-spacing:-.02em;margin:0}}
-.answer span{{color:var(--bar)}}
-.sub{{color:var(--muted);margin:6px 0 18px}}
-.dots{{width:100%;height:auto;display:block;margin:4px 0 22px}} .dots .ok{{fill:var(--ok)}} .dots .fell{{fill:var(--bar)}}
-h2{{font-size:1.2rem;margin:34px 0 8px}}
-ul.lead{{padding-left:20px;margin:0}} ul.lead li{{margin:6px 0}}
-.note{{color:var(--muted);font-size:.9rem;border-left:3px solid var(--line);padding:2px 0 2px 12px;margin:20px 0}}
-img{{max-width:100%;border-radius:8px}} code{{background:var(--card);padding:1px 6px;border-radius:5px;font-size:.9em}}
-details{{border-top:1px solid var(--line);margin-top:18px;padding-top:10px}} summary{{cursor:pointer;font-weight:600}}
-.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:12px}}
-.card{{background:var(--card);border-radius:10px;padding:12px}} h3{{margin:0 0 4px;font-size:1rem}} small{{color:var(--muted);font-weight:400}}
-table{{width:100%;border-collapse:collapse;font-size:.85rem}} td,th{{text-align:left;padding:3px 4px;vertical-align:top}} .tick{{font-size:9px;fill:var(--muted)}}
-footer{{color:var(--muted);font-size:.8rem;margin-top:30px;word-break:break-word}}
+body{{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}}
+.wrap{{max-width:880px;margin:0 auto;padding:0 16px}}
+.hero{{background:#0b0714 url(data:image/png;base64,{SKY_PNG_B64}) center bottom/cover no-repeat;image-rendering:pixelated;position:relative;isolation:isolate;color:#eceaf5}}
+.hero::before{{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,#0b0714d9 0%,#0b071499 55%,#0b0714 100%)}}
+.hero .wrap{{padding-top:30px;padding-bottom:26px}}
+.eyebrow{{font:500 13px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;color:#cfc9e6;margin:0 0 18px;display:flex;align-items:center;gap:10px}}
+.eyebrow i{{width:16px;height:16px;display:inline-block;background:repeating-linear-gradient(-35deg,#221f24 0 3px,#2b7ba6 3px 6px,#ff7a14 6px 9px)}}
+.answer{{font-size:clamp(2.2rem,8vw,4rem);line-height:1.02;font-weight:800;letter-spacing:-.025em;margin:0}}
+.answer span{{color:#ff7a14}}
+.sub{{color:#d8d3ec;margin:8px 0 18px;max-width:60ch}}
+.dots{{width:100%;height:auto;display:block;margin:0}} .dots .ok{{fill:#6a6486}} .dots .fell{{fill:#ff7a14}} .dots .ring{{fill:none;stroke:#ff7a14;stroke-width:1}}
+main{{padding-top:6px;padding-bottom:40px}}
+h2{{font-size:1.15rem;margin:36px 0 12px;display:flex;align-items:center;gap:10px}}
+h2::before{{content:"";width:14px;height:14px;background:repeating-linear-gradient(-35deg,#221f24 0 3px,var(--fall) 3px 6px);flex:none}}
+ul.lead{{list-style:none;padding:0;margin:0;display:grid;gap:10px}}
+ul.lead li{{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--fall);padding:12px 14px;border-radius:2px}}
+.note{{color:var(--muted);font-size:.9rem;border-top:1px solid var(--line);padding-top:12px;margin:22px 0 0}}
+.replay{{display:block;width:100%;max-width:640px;height:auto;border:1px solid var(--line);margin:10px 0}}
+.chips{{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}}
+.chip{{background:var(--panel);border:1px solid var(--line);padding:6px 10px;font:13px ui-monospace,Menlo,Consolas,monospace;border-radius:2px}}
+.chip span{{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em}}
+.cmd{{display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);padding:10px 12px;margin:10px 0;min-width:0}}
+.cmd code{{font:13px ui-monospace,Menlo,Consolas,monospace;overflow-x:auto;white-space:nowrap;min-width:0;flex:1}}
+.cmd button{{font:12px ui-monospace,Menlo,Consolas,monospace;background:transparent;color:var(--ink);border:1px solid var(--line);padding:5px 10px;cursor:pointer}}
+.cmd button:hover,.cmd button:focus-visible{{border-color:var(--fall);color:var(--fall);outline:none}}
+details{{border-top:1px solid var(--line);margin-top:22px;padding-top:12px}} summary{{cursor:pointer;font-weight:600}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:12px}}
+.card{{background:var(--card);border:1px solid var(--line);padding:12px;border-radius:2px;min-width:0}} h3{{margin:0 0 4px;font-size:1rem}} small{{color:var(--muted);font-weight:400}}
+table{{width:100%;border-collapse:collapse;font-size:.85rem;font-variant-numeric:tabular-nums}} td,th{{text-align:left;padding:4px 6px 4px 0;vertical-align:top;border-bottom:1px solid var(--line)}} th{{color:var(--muted);font-weight:500}}
+.tick{{font-size:9px;fill:var(--muted)}}
+.scroll{{overflow-x:auto}}
+footer{{color:var(--muted);font-size:.78rem;margin-top:34px;word-break:break-word;font-family:ui-monospace,Menlo,Consolas,monospace}}
 </style></head><body>
-<h1>fallcheck report</h1>
+<header class="hero"><div class="wrap">
+<p class="eyebrow"><i></i>fallcheck report</p>
 <p class="answer"><span>{s['falls']} of {s['n']}</span> runs fell</p>
-<p class="sub">{_pct(s['rate'])}. The true rate is probably between {_pct(s['lo'])} and {_pct(s['hi'])} (95% Wilson interval).</p>
+<p class="sub">{_pct(s['rate'])}. The true rate is probably between {_pct(s['lo'])} and {_pct(s['hi'])} (95% Wilson interval), inside the test box below, in simulation.</p>
 {dots}
+</div></header>
+<main class="wrap">
 <h2>What stands out</h2><ul class="lead">{lead}</ul>
 <p class="note">{e(HONESTY)}</p>
-<h2>The worst fall</h2><p>{e(_worst_text(s))}</p>{img}
-<p>Run it again: <code>fallcheck replay runs.jsonl --run {s['worst']['run']}</code></p>
-<details><summary>The test box and the fall rule</summary><table>{box}</table>
-<p class="sub">Delivered push impulse differs from the requested one because the push is applied in whole control steps; across runs delivered/requested ranged from {s['ratio_min']:.2f} to {s['ratio_max']:.2f}.</p></details>
-<details><summary>Every condition, in 4 ranges each</summary><p class="sub">Each range holds few runs, so look at the interval bar, not just the height.</p><div class="grid">{''.join(sections)}</div></details>
-<footer>{e(_version_line(meta))}</footer></body></html>"""
+<h2>The worst fall</h2><p>{e(head)}</p>{img}<div class="chips">{_chips(s)}</div>
+<div class="cmd"><code>{e(cmd)}</code><button type="button" data-copy="{e(cmd)}">Copy</button></div>
+<h2>Where it falls</h2><p class="sub" style="color:var(--muted);margin:0 0 6px">Each condition cut into 4 equal ranges, the ones that change the result most first. Each range holds few runs, so read the whisker (the 95% interval), not just the bar.</p>
+<div class="grid">{''.join(cards[:3])}</div>
+<details><summary>The other {max(0, len(cards) - 3)} conditions</summary><div class="grid">{''.join(cards[3:])}</div></details>
+<details><summary>The test box and the fall rule</summary><div class="scroll"><table>{box}</table></div>
+<p class="sub" style="color:var(--muted)">Delivered push impulse differs from the requested one because the push is applied in whole control steps; across runs delivered/requested ranged from {s['ratio_min']:.2f} to {s['ratio_max']:.2f}.</p></details>
+<footer>{e(_version_line(meta))}</footer>
+</main>
+<script>document.querySelectorAll("[data-copy]").forEach(function(b){{b.addEventListener("click",function(){{var t=b.getAttribute("data-copy"),d=function(ok){{var o=b.textContent;b.textContent=ok?"Copied":"Select it";setTimeout(function(){{b.textContent=o}},1400)}};try{{navigator.clipboard.writeText(t).then(function(){{d(true)}},function(){{d(false)}})}}catch(x){{d(false)}}}})}});</script>
+</body></html>"""

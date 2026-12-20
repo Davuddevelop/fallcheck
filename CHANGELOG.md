@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The report page and the replay GIF are redesigned. The page opens with the answer over a pixel-art sky, shows the falls as dots, puts the worst fall's conditions in chips with a copyable replay command, and orders the per-condition charts by how much they change the result. It still works offline as one file. The replay is 640 x 480, seen from the side so the push crosses the picture, with a push arrow, a result band and a timeline, and the last frame holds. No new dependencies.
 - `fallcheck record runs.jsonl` checks a runs file against the record format (docs/record-format.md): it re-draws every run's conditions from the seeds and the box, so a file that was edited or not sampled uniformly is flagged. `--share` writes a copy with local file paths removed. New `record_format` field in `meta`.
 - New observation term `base_lin_vel`: the base's linear velocity in the body frame, or at a named site (`{term: base_lin_vel, site: imu}`) like an IMU velocimeter.
 - `examples/playground_go1/`: runs a third-party MuJoCo Playground Go1 policy (not trained here). The files are downloaded at a fixed revision with SHA-256 checks. A layout check commands 0.5 m/s forward and measured 0.46 m/s. A test covers it when the files are present.
