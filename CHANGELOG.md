@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `fallcheck record runs.jsonl` checks a runs file against the record format (docs/record-format.md): it re-draws every run's conditions from the seeds and the box, so a file that was edited or not sampled uniformly is flagged. `--share` writes a copy with local file paths removed. New `record_format` field in `meta`.
 - New observation term `base_lin_vel`: the base's linear velocity in the body frame, or at a named site (`{term: base_lin_vel, site: imu}`) like an IMU velocimeter.
 - `examples/playground_go1/`: runs a third-party MuJoCo Playground Go1 policy (not trained here). The files are downloaded at a fixed revision with SHA-256 checks. A layout check commands 0.5 m/s forward and measured 0.46 m/s. A test covers it when the files are present.
 - `examples/quickstart.py` and `examples/go1/run.py`: the same examples without bash, for Windows, macOS and Linux (the README now uses them; the `.sh` files remain). CI runs the quickstart end to end. Tested here on Linux only.

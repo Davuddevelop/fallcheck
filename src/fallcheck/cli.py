@@ -1,4 +1,4 @@
-# The command line: fallcheck run | replay | report | compare | inspect.
+# The command line: fallcheck run | replay | report | compare | inspect | record.
 from __future__ import annotations
 
 import argparse
@@ -43,9 +43,13 @@ def main(argv=None):
     c.add_argument("--out", help="also write the comparison to this text file")
     c.add_argument("--by-condition", action="store_true", help="also compare inside each bin of each condition")
 
+    k = sub.add_parser("record", help="check a runs.jsonl against the record format; --share writes a copy safe to send")
+    k.add_argument("runs_file")
+    k.add_argument("--share", help="write a copy to this path with local file paths removed")
+
     a = p.parse_args(argv)
     try:
-        return {"run": _run, "replay": _replay, "report": _report, "compare": _compare, "inspect": _inspect}[a.cmd](a)
+        return {"run": _run, "replay": _replay, "report": _report, "compare": _compare, "inspect": _inspect, "record": _record}[a.cmd](a)
     except (ValueError, FileNotFoundError, ImportError) as e:   # friendly one-line errors for config mistakes
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -99,6 +103,21 @@ def _inspect(a) -> int:
         with open(a.write, "w") as f:
             f.write(starter_yaml(info))
         print(f"\nWrote {a.write}. It is a starting point, not a verified layout.")
+    return 0
+
+
+def _record(a) -> int:
+    from .record import share_copy, validate
+    bad, warn = validate(a.runs_file)
+    for w in warn:
+        print("warning: " + w)
+    for b in bad:
+        print("problem: " + b)
+    if bad:
+        return 1
+    print("record is valid: runs are uniform samples of the declared box, in simulation.")
+    if a.share:
+        print("Wrote " + share_copy(a.runs_file, a.share) + ". Read it before you send it; it still names your files by name.")
     return 0
 
 

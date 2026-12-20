@@ -96,7 +96,7 @@ def check(model: str, policy: str, obs: str, runs: int = 300, out_dir: str | Non
     if progress and sys.stderr.isatty():
         print(file=sys.stderr)
 
-    meta = {"type": "meta", **environment_info(), "config_hash": cfg.hash, "config": cfg.resolved,
+    meta = {"type": "meta", "record_format": 1, **environment_info(), "config_hash": cfg.hash, "config": cfg.resolved,
             "model": os.path.abspath(model), "model_hash": file_hash(model),
             "policy": os.path.abspath(policy) if os.path.exists(policy) else policy,
             "policy_hash": file_hash(policy) if os.path.exists(policy) else None,

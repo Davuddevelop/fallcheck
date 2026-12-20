@@ -81,6 +81,8 @@ print(result.falls, result.n, result.interval)
 
 To ask "is policy A better than policy B?", run both on the same conditions and use `compare` (add `--by-condition` to see where). See [docs/comparing-policies.md](docs/comparing-policies.md).
 
+To share a result, check it and strip your file paths with `fallcheck record runs.jsonl --share out.jsonl`. What a shared record contains, and the consent note it needs: [docs/record-format.md](docs/record-format.md).
+
 ## How it works
 
 1. You describe the setup in a YAML file: what the policy sees, how its output becomes joint targets, the control rate, and the *test box*.
@@ -121,7 +123,7 @@ fallcheck records both numbers for every run and groups its tables by the reques
 |---|---|
 | `src/fallcheck/` | the tool (about 1,200 lines): `stats`, `config`, `sampling`, `sim`, `policy`, `runner`, `replay`, `report`, `compare`, `inspect_model`, `cli` |
 | `examples/` | the example quadruped, a trainer (`train_ppo.py`), a policy exporter (`export_policy.py`), pre-trained policies, `go1/` |
-| `docs/` | `how-it-works.md` (a beginner's lesson), `exporting-your-policy.md`, `comparing-policies.md`, `go1-example.md`, `example-results.md` |
+| `docs/` | `how-it-works.md` (a beginner's lesson), `exporting-your-policy.md`, `comparing-policies.md`, `go1-example.md`, `example-results.md`, `record-format.md` |
 | `tests/` | the `pytest` suite |
 
 Roadmap: more observation terms and robots (the Unitree Go2 and others from MuJoCo Menagerie); optional noise on observations and actions.
