@@ -1,7 +1,7 @@
 # The record check: a good file passes, an edited or directed one fails, --share removes local paths.
 import json
 import pytest
-from fallcheck.record import share_copy, validate
+from fallcheck.record import _base_name, _is_absolute, share_copy, validate
 from fallcheck.sampling import derive_seed, sample_conditions, STREAM_SAMPLING, STREAM_SIM, STREAM_POLICY
 from types import SimpleNamespace
 from fallcheck.config import CONDITIONS
@@ -48,3 +48,10 @@ def test_share_removes_paths(tmp_path):
     assert "/home/me" not in open(out).read()
     with pytest.raises(ValueError):
         share_copy(str(f), out)
+
+
+def test_paths_from_any_system():
+    # Python 3.13 on Windows no longer calls "/home/me/x" absolute, so the check must not depend on the host.
+    assert _is_absolute("/home/me/robot.xml") and _is_absolute("C:\\Users\\me\\robot.xml")
+    assert not _is_absolute("robot.xml")
+    assert _base_name("/home/me/robot.xml") == "robot.xml" == _base_name("C:\\Users\\me\\robot.xml")

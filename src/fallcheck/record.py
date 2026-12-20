@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import json
-import os
+import re
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import SimpleNamespace
 
 from .config import CONDITIONS
@@ -15,6 +16,15 @@ META_KEYS = ("fallcheck", "mujoco", "python", "numpy", "onnxruntime", "config_ha
              "policy_hash", "obs", "runs", "base_seeds")
 RUN_KEYS = ("run", "conditions", "seeds", "fell", "fall_time", "max_tilt_deg", "requested_impulse",
             "delivered_impulse", "steps", "final_hash")
+
+
+def _is_absolute(p: str) -> bool:
+    """A path from any operating system: a record made on Linux may be checked on Windows and the reverse."""
+    return PurePosixPath(p).is_absolute() or PureWindowsPath(p).is_absolute() or p.startswith(("/", "\\"))
+
+
+def _base_name(p: str) -> str:
+    return re.split(r"[\\/]", p)[-1]
 
 
 def _read(path: str):
@@ -62,19 +72,19 @@ def validate(path: str):
         bad.append(f"{wrong} run(s) do not match uniform sampling from the declared box and seeds "
                    "(edited file, or directed search): their rates must not be quoted")
     for k in ("model", "policy", "obs"):
-        if isinstance(meta.get(k), str) and os.path.isabs(meta[k]):
+        if isinstance(meta.get(k), str) and _is_absolute(meta[k]):
             warn.append(f"meta.{k} is an absolute path on your machine; use --share to remove it")
     return bad, warn
 
 
 def share_copy(path: str, out: str) -> str:
     """Writes a copy with local paths reduced to file names and the record format stamped. Nothing else changes."""
-    if os.path.exists(out):
+    if Path(out).exists():
         raise ValueError(f"{out} already exists; choose another name so nothing is overwritten.")
     meta, runs = _read(path)
     for k in ("model", "policy", "obs"):
         if isinstance(meta.get(k), str):
-            meta[k] = os.path.basename(meta[k])
+            meta[k] = _base_name(meta[k])
     meta["record_format"] = RECORD_FORMAT
     with open(out, "w") as f:
         f.write(json.dumps(meta) + "\n")
