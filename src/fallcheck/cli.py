@@ -68,6 +68,11 @@ def _run(a) -> int:
     print("Wrote: " + ", ".join(written))
     if not any(f.endswith("worst_fall.gif") for f in written):
         print("No replay GIF was written" + (" (--no-render)." if a.no_render else " (it could not be rendered, see the warning above)."))
+    runs_file = os.path.join(a.out, "runs.jsonl")
+    print(f"\nOpen the report:   {os.path.join(a.out, 'report.html')}")
+    fallen = sorted((r for r in res.runs if r["fell"]), key=lambda r: r["fall_time"])
+    if fallen:
+        print(f"Replay a fall:     fallcheck replay {runs_file} --run {fallen[0]['run']} --gif fall.gif")
     return 0
 
 

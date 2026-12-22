@@ -12,7 +12,8 @@ from .runner import read_runs
 from .sampling import Conditions
 from .sim import Env, run_episode
 
-W, H = 640, 480            # replay frame size; the GIF is larger than before so the robot reads as a robot
+W, H = 720, 450            # replay frame size; drawn at twice this and scaled down so edges stay smooth
+SS = 2
 
 
 def replay_case(runs_path: str, run: int, model=None, policy=None, obs=None, gif: str | None = None):
@@ -49,62 +50,113 @@ def _font(size: int):
         return ImageFont.load_default()
 
 
+def _studio(model):
+    """A plain light studio, so a dark robot reads clearly. Changes how things look only, never the physics."""
+    import mujoco
+    for g in range(model.ngeom):
+        if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_PLANE:
+            model.geom_matid[g] = -1
+            model.geom_rgba[g] = (0.98, 0.98, 1.0, 1.0)
+    model.vis.headlight.ambient[:] = 0.55
+    model.vis.headlight.diffuse[:] = 0.35
+    model.vis.headlight.specular[:] = 0.15
+    if model.nlight:
+        model.light_castshadow[1:] = False             # one shadow, not one per light
+        model.light_diffuse[1:] = 0.0
+        model.light_diffuse[0] = 0.35
+    model.vis.global_.offwidth = max(int(model.vis.global_.offwidth), W * SS)
+    model.vis.global_.offheight = max(int(model.vis.global_.offheight), H * SS)
+
+
+def _floor_grid(scene, data, floor, centre, step):
+    """Thin lines lying on the floor (tilted with it), so sliding and slopes can be seen."""
+    import mujoco
+    if floor is None:
+        return
+    origin, mat = data.geom_xpos[floor], data.geom_xmat[floor].reshape(3, 3)
+    local = mat.T @ (centre - origin)
+    snap = np.round(local[:2] / step) * step
+    n = 16
+    for axis in (0, 1):
+        for i in range(-n, n + 1):
+            if scene.ngeom >= scene.maxgeom:
+                return
+            pos = np.array([snap[0], snap[1], 0.001])
+            pos[axis] += i * step
+            size = np.array([step * 0.012, step * n, 0.0005])
+            if axis == 1:
+                size[0], size[1] = size[1], size[0]
+            mujoco.mjv_initGeom(scene.geoms[scene.ngeom], mujoco.mjtGeom.mjGEOM_BOX, size, origin + mat @ pos,
+                                mat.flatten(), np.array([0.72, 0.72, 0.78, 1.0], dtype=np.float32))
+            scene.ngeom += 1
+
+
 def _frame_grabber(env: Env, rec: dict, frames: list):
-    """Returns a callback that draws a frame every third control step around the push.
+    """Returns a callback that draws every control step around the push; played back at half speed.
     The camera looks at the robot from the side, so the push travels left to right across the picture."""
     import mujoco
     from PIL import Image, ImageDraw
-    renderer = mujoco.Renderer(env.model, H, W)
+    _studio(env.model)
+    renderer = mujoco.Renderer(env.model, H * SS, W * SS)
     renderer.scene.flags[mujoco.mjtRndFlag.mjRND_REFLECTION] = False      # the mirror floor shows streaks on software renderers
+    renderer.scene.flags[mujoco.mjtRndFlag.mjRND_SKYBOX] = False          # the background is painted below
+    renderer.scene.flags[mujoco.mjtRndFlag.mjRND_HAZE] = False
+    floor = next((g for g in range(env.model.ngeom) if env.model.geom_type[g] == mujoco.mjtGeom.mjGEOM_PLANE), None)
     c = rec["conditions"]
     cam = mujoco.MjvCamera()
-    cam.distance = max(0.9, 1.5 * float(env.model.stat.extent))       # scale to the robot, a Go1 is bigger than the example
-    cam.azimuth = (c["push_yaw_deg"] + 90.0) % 360.0                # seen from the side: the push points to the right
-    cam.elevation = -14
-    t0, t1 = max(0.0, c["push_time"] - 0.35), c["push_time"] + 2.3
-    big, mid, small = _font(22), _font(16), _font(13)
-    chips = [("push", f"{c['push_impulse']:.1f} N*s requested"), ("slope", f"{c['slope_deg']:.1f} deg"),
+    size = {"r": None}                                                     # robot radius, measured on the first frame
+    cam.azimuth = (c["push_yaw_deg"] + 90.0) % 360.0                      # seen from the side: the push points right
+    cam.elevation = -16
+    t0, t1 = max(0.0, c["push_time"] - 0.3), c["push_time"] + 1.4
+    fade = np.linspace(0, 1, H * SS)[:, None, None]
+    sky = ((1 - fade) * np.array([236, 237, 242]) + fade * np.array([212, 213, 221])).astype(np.uint8)
+    ink, soft, orange, white = (23, 18, 42, 255), (100, 95, 122, 255), (232, 96, 10, 255), (255, 255, 255, 255)
+    big, mid, small = _font(20 * SS), _font(15 * SS), _font(11 * SS)
+    chips = [("push (requested)", f"{c['push_impulse']:.1f} N*s"), ("slope", f"{c['slope_deg']:.1f} deg"),
              ("payload", f"{c['payload_kg']:.1f} kg"), ("friction", f"{c['friction']:.2f}"),
              ("motors", f"{c['motor_weakness_pct']:.0f}% weaker")]
-    start = {"x": None}
+    look = {"p": None}
 
     def grab(e: Env):
         t = e.k * e.dt
-        if e.k % 3 or not (t0 <= t <= t1):
+        if not (t0 <= t <= t1):
             return
-        cam.lookat[:] = e.data.xpos[e.base] * np.array([1, 1, 0.55])
+        if size["r"] is None:                                              # scale to the robot, not to the floor
+            body = e.model.geom_bodyid > 0
+            far = np.linalg.norm(e.data.geom_xpos[body] - e.data.xpos[e.base], axis=1) + e.model.geom_rbound[body]
+            size["r"] = float(far.max())
+            cam.distance = 2.5 * size["r"]
+        target = e.data.xpos[e.base] * np.array([1, 1, 0.6])
+        look["p"] = target if look["p"] is None else look["p"] + 0.12 * (target - look["p"])   # the camera follows gently
+        cam.lookat[:] = look["p"]
         renderer.update_scene(e.data, cam)
-        img = Image.fromarray(renderer.render()).convert("RGBA")
-        over = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        d = ImageDraw.Draw(over)
-        d.rectangle([0, 0, W, 50], fill=(11, 7, 20, 215))                          # top band: what was tested
-        x = 12
-        for label, value in chips:
-            d.text((x, 6), label.upper(), font=small, fill=(154, 148, 180, 255))
-            d.text((x, 23), value, font=mid, fill=(236, 234, 245, 255))
-            x += int(max(d.textlength(label.upper(), font=small), d.textlength(value, font=mid))) + 22
-        d.rectangle([0, H - 40, W, H], fill=(11, 7, 20, 215))                      # bottom band: time and result
-        d.text((12, H - 31), f"run {rec['run']}", font=mid, fill=(154, 148, 180, 255))
-        d.text((W // 2 - 30, H - 33), f"t = {t:4.2f} s", font=big, fill=(236, 234, 245, 255))
+        _floor_grid(renderer.scene, e.data, floor, look["p"], max(0.1, round(size["r"] / 2, 1)))
+        pix = renderer.render()
+        pix = np.where((pix.sum(axis=2) == 0)[:, :, None], sky, pix).astype(np.uint8)
+        img = Image.fromarray(pix).convert("RGBA")
+        d = ImageDraw.Draw(img)
+        s = SS
+        x = 20 * s
+        for label, value in chips:                                        # what was tested
+            d.text((x, 16 * s), label.upper(), font=small, fill=soft)
+            d.text((x, 31 * s), value, font=mid, fill=ink)
+            x += int(max(d.textlength(label.upper(), font=small), d.textlength(value, font=mid))) + 28 * s
         down = e.is_down()
+        if abs(t - c["push_time"]) <= 0.12:                               # the push, at the moment it lands
+            cx, cy = W * s // 2, int(H * s * 0.52)
+            d.line([cx - 290 * s, cy, cx - 205 * s, cy], fill=orange, width=10 * s)
+            d.polygon([(cx - 208 * s, cy - 20 * s), (cx - 170 * s, cy), (cx - 208 * s, cy + 20 * s)], fill=orange)
+        d.text((20 * s, H * s - 34 * s), f"run {rec['run']}  |  t = {t:4.2f} s  |  half speed, simulation", font=mid, fill=soft)
         if down:
-            d.rectangle([W - 110, H - 34, W - 12, H - 8], fill=(255, 122, 20, 255))
-            d.text((W - 96, H - 31), "FELL", font=mid, fill=(11, 7, 20, 255))
-        # a push arrow at the moment of impact: tail on the robot, pointing to the right of the picture
-        if abs(t - c["push_time"]) <= 0.1:
-            cx, cy = W // 2, int(H * 0.5)
-            d.line([cx - 250, cy - 10, cx - 140, cy - 10], fill=(255, 122, 20, 255), width=6)
-            d.polygon([(cx - 140, cy - 28), (cx - 104, cy - 10), (cx - 140, cy + 8)], fill=(255, 122, 20, 255))
-        # a thin timeline under the picture with the push marked
-        span = t1 - t0
-        d.rectangle([0, H - 42, W, H - 40], fill=(42, 35, 66, 255))
-        d.rectangle([0, H - 42, int(W * (t - t0) / span), H - 40], fill=(255, 122, 20, 255) if down else (47, 134, 255, 255))
-        d.rectangle([int(W * (c["push_time"] - t0) / span) - 1, H - 48, int(W * (c["push_time"] - t0) / span) + 1, H - 40], fill=(236, 234, 245, 255))
-        frames.append(np.asarray(Image.alpha_composite(img, over).convert("RGB")))
+            d.rounded_rectangle([W * s - 108 * s, H * s - 46 * s, W * s - 20 * s, H * s - 12 * s], radius=6 * s, fill=orange)
+            d.text((W * s - 88 * s, H * s - 41 * s), "FELL", font=big, fill=white)
+        frac = (t - t0) / (t1 - t0)
+        d.rectangle([0, H * s - 4 * s, int(W * s * frac), H * s], fill=orange if down else ink)
+        frames.append(np.asarray(img.convert("RGB").resize((W, H), Image.LANCZOS)))
     return grab
 
 
 def save_gif(frames: list, path: str):
     import imageio.v2 as imageio
-    # about 17 frames per second, real time (a third of the 50 Hz control steps); the last frame holds so the result can be read
-    imageio.mimsave(path, frames, duration=[0.06] * (len(frames) - 1) + [1.5], loop=0)
+    # every 50 Hz control step shown for 40 ms is half speed; the last frame holds so the result can be read
+    imageio.mimsave(path, frames, duration=[0.04] * (len(frames) - 1) + [1.6], loop=0)

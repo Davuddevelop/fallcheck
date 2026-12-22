@@ -200,7 +200,7 @@ def _chart(s: dict, name: str) -> str:
                      f'<title>{lo:.2f}-{hi:.2f}: {falls}/{n} fell ({_pct(rate)}), 95% interval {_pct(a)}-{_pct(b)}</title></rect>')
         cx = x + (bw - 12) / 2
         parts.append(f'<line x1="{cx:.1f}" x2="{cx:.1f}" y1="{y(a):.1f}" y2="{y(b):.1f}" stroke="var(--ink)" stroke-width="1.5"/>')
-        parts.append(f'<text x="{cx:.1f}" y="{h - 8}" text-anchor="middle" class="tick">{lo:.3g}</text>')
+        parts.append(f'<text x="{cx:.1f}" y="{h - 8}" text-anchor="middle" class="tick">{lo:.3g}-{hi:.3g}</text>')
     return "".join(parts) + "</svg>"
 
 
@@ -246,7 +246,7 @@ def html_page(meta: dict, s: dict, gif, rows=None) -> str:
         trs = "".join(f"<tr><td>{lo:.2f} to {hi:.2f}</td><td>{n}</td><td>{falls}</td><td>{_pct(rate)}</td><td>{_pct(a)} to {_pct(b)}</td></tr>"
                       for lo, hi, n, falls, rate, a, b in _table_rows(s, name))
         cards.append(f'<section class="card"><h3>{e(label)} <small>{e(unit)}</small></h3>{_chart(s, name)}'
-                     f'<table><tr><th>range</th><th>runs</th><th>falls</th><th>rate</th><th>95% interval</th></tr>{trs}</table></section>')
+                     f'<details class="nums"><summary>Numbers</summary><table><tr><th>range</th><th>runs</th><th>falls</th><th>rate</th><th>95% interval</th></tr>{trs}</table></details></section>')
     img = ""
     if gif:
         with open(gif, "rb") as f:
@@ -279,7 +279,8 @@ h2::before{{content:"";width:14px;height:14px;background:repeating-linear-gradie
 ul.lead{{list-style:none;padding:0;margin:0;display:grid;gap:10px}}
 ul.lead li{{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--fall);padding:12px 14px;border-radius:2px}}
 .note{{color:var(--muted);font-size:.9rem;border-top:1px solid var(--line);padding-top:12px;margin:22px 0 0}}
-.replay{{display:block;width:100%;max-width:640px;height:auto;border:1px solid var(--line);margin:10px 0}}
+.replay{{display:block;width:100%;height:auto;border:1px solid var(--line);margin:10px 0}}
+.nums{{margin-top:6px;padding-top:6px}} .nums summary{{font-weight:500;font-size:.82rem;color:var(--muted)}}
 .chips{{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}}
 .chip{{background:var(--panel);border:1px solid var(--line);padding:6px 10px;font:13px ui-monospace,Menlo,Consolas,monospace;border-radius:2px}}
 .chip span{{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em}}
@@ -288,7 +289,7 @@ ul.lead li{{background:var(--panel);border:1px solid var(--line);border-left:4px
 .cmd button{{font:12px ui-monospace,Menlo,Consolas,monospace;background:transparent;color:var(--ink);border:1px solid var(--line);padding:5px 10px;cursor:pointer}}
 .cmd button:hover,.cmd button:focus-visible{{border-color:var(--fall);color:var(--fall);outline:none}}
 details{{border-top:1px solid var(--line);margin-top:22px;padding-top:12px}} summary{{cursor:pointer;font-weight:600}}
-.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:12px}}
+.grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:12px}}
 .card{{background:var(--card);border:1px solid var(--line);padding:12px;border-radius:2px;min-width:0}} h3{{margin:0 0 4px;font-size:1rem}} small{{color:var(--muted);font-weight:400}}
 table{{width:100%;border-collapse:collapse;font-size:.85rem;font-variant-numeric:tabular-nums}} td,th{{text-align:left;padding:4px 6px 4px 0;vertical-align:top;border-bottom:1px solid var(--line)}} th{{color:var(--muted);font-weight:500}}
 .tick{{font-size:9px;fill:var(--muted)}}

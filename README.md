@@ -2,9 +2,21 @@
 
 **Push, tilt and load a simulated robot hundreds of times, and find out how often it falls, with an honest 95% interval and a replay of the worst fall.**
 
-![A quadruped being pushed and falling over, with the test conditions printed on the frame](docs/worst_fall.gif)
+![A simulated Unitree Go1 is pushed from the side and falls, with the test conditions on the frame](docs/go1_worst_fall.gif)
 
-*The fastest fall out of 300 runs of the example policy. The test conditions are drawn on the frame.*
+*The fastest fall in 600 simulated runs of the example Go1 policy, at half speed. The push shown is the requested one.*
+
+```
+git clone https://github.com/Davuddevelop/fallcheck && cd fallcheck
+pip install -e .                      # Python 3.11 or newer
+python examples/quickstart.py         # 300 runs, a few seconds, opens the report
+```
+
+With [uv](https://docs.astral.sh/uv/): `uv venv && uv pip install -e . && uv run python examples/quickstart.py`
+
+![The top of a report: how many runs fell, one dot per run, and what stands out](docs/report.png)
+
+*The report for the Go1 runs above.*
 
 ## Why
 
@@ -12,30 +24,16 @@ You can't unit-test a neural network. A robot policy can stand perfectly in ever
 A few videos won't show you that. Counting does: run it hundreds of times under conditions spread evenly over a range you declare, and see how often it ends up on the floor.
 fallcheck does that for MuJoCo robots and tells you how sure you can be of the count.
 
-## Quickstart
+## What the quickstart prints
 
-```
-git clone https://github.com/Davuddevelop/fallcheck
-cd fallcheck
-pip install -e .
-python examples/quickstart.py
-```
-
-That checks a pre-trained policy on an example quadruped (300 runs, a few seconds) and opens the report. Real output:
+It checks a pre-trained policy on a small example quadruped:
 
 ```
 12 falls in 300 runs = 4.0%   (95% Wilson interval 2.3% to 6.9%)
 This is a measured rate inside the declared test box, in simulation. It is not a safety proof.
 ```
 
-The report also shows where the falls happen. Almost all of them come from the hardest pushes:
-
-| requested push (N·s) | runs | falls | rate | 95% interval |
-|---|---|---|---|---|
-| 0.00 to 1.25 | 73 | 0 | 0.0% | 0.0% to 5.0% |
-| 1.25 to 2.50 | 65 | 0 | 0.0% | 0.0% to 5.6% |
-| 2.50 to 3.75 | 84 | 1 | 1.2% | 0.2% to 6.4% |
-| 3.75 to 5.00 | 78 | 11 | 14.1% | 8.1% to 23.5% |
+11 of those 12 falls are at the hardest requested pushes, 3.75 to 5 N·s; the report shows this for every condition.
 
 On a headless Linux machine, drawing the replay needs `sudo apt install libegl1 libgl1-mesa-dri`. Without it you still get all the numbers, just no GIF.
 Numbers can differ slightly on another machine or MuJoCo version.
