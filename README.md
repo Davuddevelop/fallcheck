@@ -130,5 +130,5 @@ Roadmap: more observation terms and robots (the Unitree Go2 and others from MuJo
 
 ## License
 
-Apache-2.0, see [LICENSE](LICENSE). The example robot and policies were written for this repository. The Unitree Go1 model is not included; it is fetched from MuJoCo Menagerie and keeps its own BSD-3-Clause licence.
+Created by Davud Ali. Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE); the name and logo are covered by [TRADEMARKS.md](TRADEMARKS.md). The example robot and policies were written for this repository. The Unitree Go1 model is not included; it is fetched from MuJoCo Menagerie and keeps its own BSD-3-Clause licence.
 This project is not affiliated with Unitree Robotics or Google DeepMind. No telemetry, no accounts, and no network calls from the tool (only `examples/go1/setup.sh` runs `git clone`).

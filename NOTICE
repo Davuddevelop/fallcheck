@@ -1,0 +1,13 @@
+fallcheck
+Copyright 2026 Davud Ali (https://github.com/Davuddevelop)
+
+This product was created by Davud Ali. Under section 4(d) of the Apache
+License 2.0, anyone who distributes fallcheck, or something built from it,
+must keep this notice.
+
+The name "fallcheck" and its logo are not covered by the licence: see
+TRADEMARKS.md.
+
+The Go1 robot shown on the project page is the Unitree Go1 model from MuJoCo
+Menagerie, BSD-3-Clause (docs/site/go1-LICENSE.txt). three.js is MIT
+(docs/site/three-LICENSE.txt).

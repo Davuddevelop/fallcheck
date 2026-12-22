@@ -27,6 +27,9 @@ Rendering the replay GIF needs OpenGL. On headless Linux: `sudo apt install libe
 1. Open an issue first for anything bigger than a small fix.
 2. Add or update a test. Run `pytest`.
 3. Keep the diff small. Explain *why* in the description.
+4. Sign off your commits with `git commit -s`. That adds a `Signed-off-by` line, which means you agree to the
+   [Developer Certificate of Origin](https://developercertificate.org/): you wrote the change, or have the right to submit it
+   under this project's licence. You keep your copyright. If an AI tool wrote a large part of it, say so in the pull request.
 
 ## Adding support for a new robot
 
