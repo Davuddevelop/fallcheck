@@ -9,9 +9,15 @@ from dataclasses import dataclass, field
 
 import yaml
 
-# Observation terms fallcheck knows how to build, and their size. "n" = number of action joints.
+# Observation terms fallcheck knows how to build, and their size. "n" = number of joints the term reads.
 KNOWN_TERMS = {"base_lin_vel": 3, "base_ang_vel": 3, "projected_gravity": 3, "joint_pos": "n", "joint_vel": "n", "last_action": "n",
-               "command": "value"}      # "value" = as many numbers as the constant listed in the YAML (e.g. a velocity command)
+               "command": "value",      # as many numbers as the constant listed in the YAML (e.g. a velocity command)
+               "gait_phase": 4}         # cos and sin of a walking clock for two legs, half a cycle apart
+# Keys each term may carry besides `term` and `scale`.
+TERM_KEYS = {"base_lin_vel": {"site"}, "base_ang_vel": {"site"}, "command": {"value"}, "joint_pos": {"joints"},
+             "joint_vel": {"joints"}, "gait_phase": {"freq_hz"}}
+# Settings added later. Left out of the fingerprint when unused, so older runs files still match their config.
+OPTIONAL = (("robot", "keyframe"), ("push", "body"), ("fall", "body"))
 
 # The conditions the test box varies, in a fixed order (the order is part of the sampling seed logic).
 CONDITIONS = ("push_impulse", "push_yaw_deg", "push_time", "slope_deg",
@@ -19,7 +25,7 @@ CONDITIONS = ("push_impulse", "push_yaw_deg", "push_time", "slope_deg",
 
 # Everything optional has a default here. These are the numbers from the README.
 DEFAULTS = {
-    "robot": {"base_body": "torso", "init_height": 0.25},
+    "robot": {"base_body": "torso", "init_height": 0.25, "keyframe": ""},
     "control": {"rate_hz": 50},
     "box": {                                   # each condition is sampled uniformly in [lo, hi]
         "push_impulse": [0.0, 5.0],            # N*s, the REQUESTED impulse
@@ -30,8 +36,8 @@ DEFAULTS = {
         "friction": [0.5, 1.0],                # floor sliding friction coefficient
         "motor_weakness_pct": [0.0, 15.0],     # % of motor torque lost
     },
-    "push": {"window_s": 0.05},                # the push is a force held for about this long
-    "fall": {"tilt_deg": 35.0, "min_height": 0.12, "grace_s": 0.3},
+    "push": {"window_s": 0.05, "body": ""},    # a force held for about this long, on the base body unless `body` names one
+    "fall": {"tilt_deg": 35.0, "min_height": 0.12, "grace_s": 0.3, "body": ""},   # `body`: whose tilt counts (default: the base)
     "episode": {"duration_s": 5.0},
     "noise": {"init_joint_rad": 0.02, "policy_action_std": 0.0},
 }
@@ -57,6 +63,12 @@ class Config:
     policy_noise_std: float
     command: list = field(default_factory=list)   # the constant numbers of the `command` term, if there is one
     lin_vel_site: str = ""                          # optional: measure base_lin_vel at this site (like an IMU velocimeter)
+    ang_vel_site: str = ""                          # optional: measure base_ang_vel at this site (like an IMU gyro)
+    term_joints: dict = field(default_factory=dict)  # term position -> (joint names, their defaults or None)
+    gait_freq_hz: float = 0.0                       # step frequency of the `gait_phase` clock
+    keyframe: str = ""                              # a keyframe of the model to start from (holds joints the policy does not drive)
+    push_body: str = ""
+    fall_body: str = ""
     resolved: dict = field(repr=False, default_factory=dict)   # the full merged settings
     hash: str = ""                                              # short fingerprint of `resolved`
 
@@ -64,18 +76,20 @@ class Config:
     def n_actions(self) -> int:
         return len(self.joint_names)
 
-    def term_size(self, name: str) -> int:
+    def term_size(self, name: str, i: int | None = None) -> int:
         size = KNOWN_TERMS[name]
         if isinstance(size, int):
             return size
-        return len(self.command) if size == "value" else self.n_actions
+        if size == "value":
+            return len(self.command)
+        return len(self.term_joints[i][0]) if i in self.term_joints else self.n_actions
 
     @property
     def obs_dim(self) -> int:
-        return sum(self.term_size(n) for n, _ in self.obs_terms)
+        return sum(self.term_size(n, i) for i, (n, _) in enumerate(self.obs_terms))
 
     def describe_obs(self) -> str:
-        parts = [f"{n}({self.term_size(n)})" for n, _ in self.obs_terms]
+        parts = [f"{n}({self.term_size(n, i)})" for i, (n, _) in enumerate(self.obs_terms)]
         return " + ".join(parts) + f" = {self.obs_dim}"
 
 
@@ -99,26 +113,47 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
     cfg = _merge(DEFAULTS, user)
 
     # --- observation layout ---
-    terms, command, lin_vel_site = [], [], ""
+    terms, command, lin_vel_site, ang_vel_site = [], [], "", ""
+    term_joints, extras, gait_freq = {}, [], 0.0
     for item in raw["observation"]:
         name = item.get("term") if isinstance(item, dict) else None
         if name not in KNOWN_TERMS:
             raise ValueError(f"{path}: unknown observation term {name!r}. Known: {sorted(KNOWN_TERMS)}")
-        extra = set(item) - {"term", "scale"} - ({"value"} if name == "command" else set()) - ({"site"} if name == "base_lin_vel" else set())
+        extra = set(item) - {"term", "scale"} - TERM_KEYS.get(name, set())
         if extra:
             raise ValueError(f"{path}: observation term '{name}' has unknown keys {sorted(extra)}")
+        keep = {}
         if name == "command":
             if command:
                 raise ValueError(f"{path}: the 'command' term can appear only once")
             value = item.get("value")
             if not isinstance(value, list) or not value or not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in value):
                 raise ValueError(f"{path}: the 'command' term needs a list of numbers, for example  value: [0.0, 0.0, 0.0]  (a velocity command of zero = stand still)")
-            command = [float(v) for v in value]
-        if name == "base_lin_vel" and "site" in item:
+            command = keep["value"] = [float(v) for v in value]
+        if "site" in item:
             if not isinstance(item["site"], str) or not item["site"]:
-                raise ValueError(f"{path}: base_lin_vel 'site' must be the name of a site in the model")
-            lin_vel_site = item["site"]
+                raise ValueError(f"{path}: {name} 'site' must be the name of a site in the model")
+            keep["site"] = item["site"]
+            if name == "base_lin_vel":
+                lin_vel_site = item["site"]
+            else:
+                ang_vel_site = item["site"]
+        if "joints" in item:                       # joints the policy reads but need not drive, such as arms
+            j = item["joints"]
+            names = list(j) if isinstance(j, (dict, list)) else []
+            if not names or not all(isinstance(n, str) for n in names):
+                raise ValueError(f"{path}: {name} 'joints' must be a list of joint names, or a mapping of name to default angle")
+            term_joints[len(terms)] = (names, [float(v) for v in j.values()] if isinstance(j, dict) else None)
+            keep["joints"] = dict(j) if isinstance(j, dict) else names
+        if name == "gait_phase":
+            freq = item.get("freq_hz")
+            if not isinstance(freq, (int, float)) or isinstance(freq, bool) or not 0 < freq < 20:
+                raise ValueError(f"{path}: the 'gait_phase' term needs the step frequency, for example  freq_hz: 1.4")
+            if gait_freq:
+                raise ValueError(f"{path}: the 'gait_phase' term can appear only once")
+            gait_freq = keep["freq_hz"] = float(freq)
         terms.append((name, float(item.get("scale", 1.0))))
+        extras.append(keep)
 
     # --- action layout ---
     act = raw["action"]
@@ -143,14 +178,17 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
         if len(rng) != 2 or rng[0] > rng[1]:
             raise ValueError(f"{path}: box.{name} must be [low, high] with low <= high, got {rng}")
 
-    resolved = {**cfg, "observation": [({"term": n, "scale": s, "value": command} if n == "command" else
-                                       {"term": n, "scale": s, "site": lin_vel_site} if (n == "base_lin_vel" and lin_vel_site) else
-                                       {"term": n, "scale": s}) for n, s in terms],
+    stored = {k: (dict(v) if isinstance(v, dict) else v) for k, v in cfg.items()}
+    for section, key in OPTIONAL:
+        if not stored[section][key]:
+            del stored[section][key]
+    resolved = {**stored, "observation": [{"term": n, "scale": s, **keep} for (n, s), keep in zip(terms, extras)],
                 "action": {"scale": float(act["scale"]), "joints": dict(joints)}}
     digest = hashlib.sha256(json.dumps(resolved, sort_keys=True).encode()).hexdigest()[:12]
     return Config(
         base_body=cfg["robot"]["base_body"], init_height=float(cfg["robot"]["init_height"]),
-        obs_terms=terms, command=command, lin_vel_site=lin_vel_site, joint_names=list(joints), default_pos=[float(v) for v in joints.values()],
+        obs_terms=terms, command=command, lin_vel_site=lin_vel_site, ang_vel_site=ang_vel_site, term_joints=term_joints,
+        gait_freq_hz=gait_freq, keyframe=cfg["robot"]["keyframe"], push_body=cfg["push"]["body"], fall_body=cfg["fall"]["body"], joint_names=list(joints), default_pos=[float(v) for v in joints.values()],
         action_scale=float(act["scale"]), rate_hz=float(cfg["control"]["rate_hz"]),
         box={k: (float(v[0]), float(v[1])) for k, v in cfg["box"].items()},
         push_window_s=float(cfg["push"]["window_s"]),

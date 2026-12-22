@@ -1,0 +1,60 @@
+# Unitree G1 with hands, walking at 0.5 m/s: the layout of anatolicvs/g1-dex3-walking-policy (Apache-2.0),
+# copied from its layout.py. The policy drives the legs and waist (15 joints) and also reads the arms, which are
+# held still in their default pose. Their own training and tests move the arms.
+
+robot:
+  base_body: pelvis
+  init_height: 0.755
+  keyframe: knees_bent          # holds the arms and fingers
+
+control:
+  rate_hz: 50
+
+observation:
+  - {term: base_lin_vel, site: imu_in_pelvis}
+  - {term: base_ang_vel, site: imu_in_pelvis}
+  - {term: projected_gravity}
+  - {term: command, value: [0.5, 0.0, 0.0]}     # forward, sideways (m/s), turn (rad/s); all zero = stand
+  - {term: joint_pos}
+  - {term: joint_vel}
+  - {term: joint_pos, joints: {left_shoulder_pitch_joint: 0.2, left_shoulder_roll_joint: 0.2, left_shoulder_yaw_joint: 0.0, left_elbow_joint: 0.6, left_wrist_roll_joint: 0.0, left_wrist_pitch_joint: 0.0, left_wrist_yaw_joint: 0.0, right_shoulder_pitch_joint: 0.2, right_shoulder_roll_joint: -0.2, right_shoulder_yaw_joint: 0.0, right_elbow_joint: 0.6, right_wrist_roll_joint: 0.0, right_wrist_pitch_joint: 0.0, right_wrist_yaw_joint: 0.0}}
+  - {term: joint_vel, joints: [left_shoulder_pitch_joint, left_shoulder_roll_joint, left_shoulder_yaw_joint, left_elbow_joint, left_wrist_roll_joint, left_wrist_pitch_joint, left_wrist_yaw_joint, right_shoulder_pitch_joint, right_shoulder_roll_joint, right_shoulder_yaw_joint, right_elbow_joint, right_wrist_roll_joint, right_wrist_pitch_joint, right_wrist_yaw_joint]}
+  - {term: last_action}
+  - {term: gait_phase, freq_hz: 1.375}
+
+action:
+  scale: 0.5
+  joints:
+    left_hip_pitch_joint: -0.312
+    left_hip_roll_joint: 0.0
+    left_hip_yaw_joint: 0.0
+    left_knee_joint: 0.669
+    left_ankle_pitch_joint: -0.363
+    left_ankle_roll_joint: 0.0
+    right_hip_pitch_joint: -0.312
+    right_hip_roll_joint: 0.0
+    right_hip_yaw_joint: 0.0
+    right_knee_joint: 0.669
+    right_ankle_pitch_joint: -0.363
+    right_ankle_roll_joint: 0.0
+    waist_yaw_joint: 0.0
+    waist_roll_joint: 0.0
+    waist_pitch_joint: 0.073
+
+# The push is on the torso, as in their push_test.py. 0.04 s is two whole control steps, so the impulse
+# delivered is exactly the impulse requested; theirs is 0.05 s of force.
+push: {window_s: 0.04, body: torso_link}
+# Their own rule for a fall.
+fall: {tilt_deg: 72.0, min_height: 0.4, grace_s: 0.02, body: torso_link}
+episode: {duration_s: 7.0}
+noise: {init_joint_rad: 0.0}
+
+# The test box: a choice for this example, not a standard. The pushes reach past what the policy survives.
+box:
+  push_impulse: [0.0, 40.0]
+  push_yaw_deg: [0.0, 360.0]
+  push_time: [3.0, 3.72]        # one whole step cycle, after it has started walking
+  slope_deg: [0.0, 0.0]
+  payload_kg: [0.0, 0.0]
+  friction: [0.6, 0.6]          # as in its model
+  motor_weakness_pct: [0.0, 0.0]

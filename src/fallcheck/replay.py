@@ -129,8 +129,10 @@ def _frame_grabber(env: Env, rec: dict, frames: list):
             body = e.model.geom_bodyid > 0
             far = np.linalg.norm(e.data.geom_xpos[body] - e.data.xpos[e.base], axis=1) + e.model.geom_rbound[body]
             size["r"] = float(far.max())
-            cam.distance = 2.5 * size["r"]
-        target = e.data.xpos[e.base] * np.array([1, 1, 0.6])
+            above = float(e.data.geom_xpos[body][:, 2].max() - e.data.xpos[e.base][2])
+            size["tall"] = above > 0.35 * size["r"]                        # a humanoid: keep its head below the numbers
+            cam.distance = (2.9 if size["tall"] else 2.5) * size["r"]
+        target = e.data.xpos[e.base] * np.array([1, 1, 1.0 if size["tall"] else 0.6])
         look["p"] = target if look["p"] is None else look["p"] + 0.12 * (target - look["p"])   # the camera follows gently
         cam.lookat[:] = look["p"]
         renderer.update_scene(e.data, cam)

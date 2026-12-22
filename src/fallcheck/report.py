@@ -25,7 +25,8 @@ def summarize(meta: dict, rows: list) -> dict:
     breakdown = {}
     for name in CONDITIONS:
         vals = [r["conditions"][name] for r in rows]
-        breakdown[name] = bin_counts(vals, [r["fell"] for r in rows], box[name][0], box[name][1])
+        lo, hi = box[name]                              # a condition held at one value has nothing to compare across
+        breakdown[name] = bin_counts(vals, [r["fell"] for r in rows], lo, hi) if hi > lo else []
     fell = [r for r in rows if r["fell"]]
     # Worst fall = the run that fell fastest. With no falls, show the closest call (largest tilt) and say so.
     worst = min(fell, key=lambda r: (r["fall_time"], r["run"])) if fell else max(rows, key=lambda r: (r["max_tilt_deg"], -r["run"]))
@@ -174,7 +175,7 @@ def markdown(meta: dict, s: dict, gif) -> str:
             f"across runs, delivered/requested ranged from {s['ratio_min']:.2f} to {s['ratio_max']:.2f}.", ""]
     out += ["## Every condition", "", "Fall rate in 4 equal bins across each condition's range "
             "(each bin has few runs, so look at the interval, not just the rate).", ""]
-    for name in CONDITIONS:
+    for name in (c for c in CONDITIONS if s["breakdown"][c]):
         label, unit = LABELS[name]
         out += [f"**{label}** ({unit})" if unit else f"**{label}**", "", "| range | runs | falls | rate | 95% interval |", "|---|---|---|---|---|"]
         for lo, hi, n, falls, rate, a, b in _table_rows(s, name):
@@ -239,7 +240,7 @@ def _spread(s: dict, name: str) -> float:
 
 def html_page(meta: dict, s: dict, gif, rows=None) -> str:
     e = html.escape
-    order = sorted(CONDITIONS, key=lambda nm: -_spread(s, nm))          # the conditions that matter most come first
+    order = sorted((c for c in CONDITIONS if s["breakdown"][c]), key=lambda nm: -_spread(s, nm))          # the conditions that matter most come first
     cards = []
     for name in order:
         label, unit = LABELS[name]

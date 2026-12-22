@@ -9,3 +9,4 @@ fallcheck_out/
 examples/go1/menagerie/
 examples/playground_go1/third_party/
 uv.lock
+examples/g1/third_party/

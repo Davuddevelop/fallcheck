@@ -44,7 +44,7 @@ class Env:
         self.n_steps = round(cfg.duration_s / self.dt)
         self.grace_steps = max(1, round(cfg.fall_grace_s / self.dt))
         # Remember the original model numbers; every reset starts from them, then applies the conditions.
-        names = ("body_mass", "body_inertia", "geom_friction", "geom_quat",
+        names = ("body_mass", "body_inertia", "geom_friction", "geom_quat", "pair_friction",
                  "actuator_gainprm", "actuator_biasprm", "actuator_forcerange")
         self._orig = {n: getattr(m, n).copy() for n in names}
         self.default = np.array(cfg.default_pos)
@@ -59,11 +59,24 @@ class Env:
         jid = m.body_jntadr[self.base]
         if m.body_jntnum[self.base] != 1 or m.jnt_type[jid] != mujoco.mjtJoint.mjJNT_FREE:
             raise ValueError(f"Body '{cfg.base_body}' must have exactly one free joint (a floating base).")
-        self.lin_vel_site = -1
-        if cfg.lin_vel_site:
-            self.lin_vel_site = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_SITE, cfg.lin_vel_site)
-            if self.lin_vel_site < 0:
-                raise ValueError(f"Model has no site called '{cfg.lin_vel_site}' (base_lin_vel site in the YAML).")
+        def named(kind, name: str, what: str) -> int:
+            i = mujoco.mj_name2id(m, kind, name)
+            if i < 0:
+                raise ValueError(f"Model has no {what} called '{name}'.")
+            return i
+        obj = mujoco.mjtObj
+        self.lin_vel_site = named(obj.mjOBJ_SITE, cfg.lin_vel_site, "site") if cfg.lin_vel_site else -1
+        self.ang_vel_site = named(obj.mjOBJ_SITE, cfg.ang_vel_site, "site") if cfg.ang_vel_site else -1
+        self.push_body = named(obj.mjOBJ_BODY, cfg.push_body, "body") if cfg.push_body else self.base
+        self.fall_body = named(obj.mjOBJ_BODY, cfg.fall_body, "body") if cfg.fall_body else self.base
+        self.key = named(obj.mjOBJ_KEY, cfg.keyframe, "keyframe") if cfg.keyframe else -1
+        # joints a term reads: their addresses, and the angle that counts as zero
+        start = m.key_qpos[self.key] if self.key >= 0 else m.qpos0
+        self.term_adr = {}
+        for i, (names, default) in cfg.term_joints.items():
+            ids = [named(obj.mjOBJ_JOINT, n, "joint") for n in names]
+            q = np.array([m.jnt_qposadr[j] for j in ids])
+            self.term_adr[i] = (q, np.array([m.jnt_dofadr[j] for j in ids]), np.array(default) if default is not None else start[q].copy())
         self.base_qpos = m.jnt_qposadr[jid]                # 7 numbers: x y z + quaternion
         self.base_dof = m.jnt_dofadr[jid]                  # 6 numbers: linear vel, then angular vel
         self.qadr, self.dadr, self.act = [], [], []
@@ -79,6 +92,7 @@ class Env:
         if not planes:
             raise ValueError("Model needs a plane geom as the floor.")
         self.floor = planes[0]
+        self.floor_pairs = (m.pair_geom1 == planes[0]) | (m.pair_geom2 == planes[0])
         self.qadr, self.dadr, self.act = map(np.array, (self.qadr, self.dadr, self.act))
 
     # ---------- the test box applied to the model ----------
@@ -92,6 +106,8 @@ class Env:
         touches_floor = ((m.geom_contype & m.geom_conaffinity[f]) | (m.geom_conaffinity & m.geom_contype[f])) != 0
         m.geom_friction[touches_floor, 0] = c.friction
         m.geom_friction[f, 0] = c.friction
+        m.pair_friction[:] = o["pair_friction"]                  # explicit contact pairs ignore the geoms' friction
+        m.pair_friction[self.floor_pairs, 0:2] = c.friction
         # Slope: tilt the floor plane about the world Y axis; the robot starts aligned with it.
         a = math.radians(c.slope_deg)
         m.geom_quat[:] = o["geom_quat"]
@@ -114,7 +130,11 @@ class Env:
         self.cond = c
         self._apply_conditions(c)
         m, d, cfg = self.model, self.data, self.cfg
-        mujoco.mj_resetData(m, d)
+        if self.key >= 0:                                  # joints the policy does not drive are held where the keyframe has them
+            mujoco.mj_resetDataKeyframe(m, d, self.key)
+            d.qvel[:] = 0
+        else:
+            mujoco.mj_resetData(m, d)
         rng = np.random.default_rng(sim_seed)              # the simulator's own random stream
         q = self.default + rng.uniform(-cfg.init_noise_rad, cfg.init_noise_rad, cfg.n_actions)
         a = math.radians(c.slope_deg)
@@ -130,27 +150,47 @@ class Env:
         self.push_dir = np.array([math.cos(yaw), math.sin(yaw), 0.0])
         self.push_force = c.push_impulse / cfg.push_window_s   # N, so force * window = requested impulse
         self.delivered = 0.0
+        self.phase = self._first_phase()
         return self.observe()
+
+    def _standing(self) -> bool:
+        return bool(self.cfg.command) and float(np.linalg.norm(self.cfg.command)) < 0.1
+
+    def _first_phase(self) -> np.ndarray:
+        """The walking clock: left and right legs half a cycle apart; both held at pi when told to stand."""
+        return np.array([math.pi, math.pi] if self._standing() else [0.0, math.pi])
+
+    def _site_velocity(self, site: int) -> np.ndarray:
+        res = np.zeros(6)                                  # angular then linear, in the site's own frame
+        mujoco.mj_objectVelocity(self.model, self.data, mujoco.mjtObj.mjOBJ_SITE, site, res, 1)
+        return res
 
     def observe(self) -> np.ndarray:
         d = self.data
         R = d.xmat[self.base].reshape(3, 3)                # body -> world rotation
         if self.lin_vel_site >= 0:       # velocity of that site, in the site's own frame (what an IMU velocimeter reads)
-            res = np.zeros(6)
-            mujoco.mj_objectVelocity(self.model, d, mujoco.mjtObj.mjOBJ_SITE, self.lin_vel_site, res, 1)
-            lin = res[3:6]
+            lin = self._site_velocity(self.lin_vel_site)[3:6]
         else:                            # velocity of the base body's origin, in the body frame
             lin = R.T @ d.qvel[self.base_dof:self.base_dof + 3]
         parts = {
             "base_lin_vel": lin,
-            "base_ang_vel": d.qvel[self.base_dof + 3:self.base_dof + 6],   # already in the body frame
+            "base_ang_vel": (self._site_velocity(self.ang_vel_site)[0:3] if self.ang_vel_site >= 0
+                             else d.qvel[self.base_dof + 3:self.base_dof + 6]),   # already in the body frame
             "projected_gravity": R.T @ GRAVITY_DIR,                          # world down, seen from the body
             "joint_pos": d.qpos[self.qadr] - self.default,
             "joint_vel": d.qvel[self.dadr],
             "last_action": self.last_action,
             "command": np.asarray(self.cfg.command, dtype=np.float64),     # constant, set in the YAML (0 = stand still)
+            "gait_phase": np.concatenate([np.cos(self.phase), np.sin(self.phase)]),
         }
-        return np.concatenate([parts[n] * s for n, s in self.cfg.obs_terms]).astype(np.float32)
+        out = []
+        for i, (n, s) in enumerate(self.cfg.obs_terms):
+            if i in self.term_adr:                        # this term names its own joints
+                q, v, zero = self.term_adr[i]
+                out.append((d.qpos[q] - zero if n == "joint_pos" else d.qvel[v]) * s)
+            else:
+                out.append(parts[n] * s)
+        return np.concatenate(out).astype(np.float32)
 
     def step(self, action: np.ndarray) -> np.ndarray:
         d, cfg = self.data, self.cfg
@@ -160,17 +200,19 @@ class Env:
         # So the delivered impulse is (number of "on" steps) * dt * force, not exactly the request.
         t = self.k * self.dt
         on = self.cond.push_time <= t < self.cond.push_time + cfg.push_window_s
-        d.xfrc_applied[self.base, :3] = self.push_force * self.push_dir if on else 0.0
+        d.xfrc_applied[self.push_body, :3] = self.push_force * self.push_dir if on else 0.0
         if on:
             self.delivered += self.push_force * self.dt
         for _ in range(self.substeps):
             mujoco.mj_step(self.model, d)
         self.k += 1
+        if self.cfg.gait_freq_hz and not self._standing():
+            self.phase = np.fmod(self.phase + 2 * math.pi * self.dt * self.cfg.gait_freq_hz + math.pi, 2 * math.pi) - math.pi
         return self.observe()
 
     # ---------- the fall rule ----------
     def tilt_deg(self) -> float:
-        up = self.data.xmat[self.base].reshape(3, 3)[:, 2]          # torso's own "up" axis in the world
+        up = self.data.xmat[self.fall_body].reshape(3, 3)[:, 2]          # torso's own "up" axis in the world
         return math.degrees(math.acos(float(np.clip(up @ self.normal, -1.0, 1.0))))
 
     def height(self) -> float:

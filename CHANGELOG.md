@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Walking robots.** New observation term `gait_phase`; `joint_pos` and `joint_vel` can name their own `joints:`; `base_ang_vel` can be measured at a site; `robot.keyframe`, `push.body` and `fall.body`. New example: a Unitree G1 humanoid (docs/g1-example.md).
+- Fixed: the floor friction condition did nothing on models that list their contacts as `<pair>`.
+- Fixed: the report crashed when a condition was held at a single value.
+- Replays of tall robots keep the head clear of the numbers at the top.
 - **New: `fallcheck gate`, and a GitHub check that runs it.** It tests a new policy against the last version on the same conditions and exits 1 if the new one falls more. "More" is decided by an exact sign test on the conditions where only one of the two fell. `action.yml` runs it on every pull request, taking the last version from the base branch. See docs/github-check.md.
 - **Security:** `fallcheck replay` no longer runs a Python policy (`module:function`) because a runs file names it. A file from someone else could have run code of their choosing. Name it yourself with `--policy` if you trust it. ONNX and TorchScript policies replay as before.
 - Added `NOTICE`, `TRADEMARKS.md` and `SECURITY.md`, and a sign-off line for contributions. The licence is unchanged (Apache-2.0).

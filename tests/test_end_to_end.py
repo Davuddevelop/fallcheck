@@ -46,3 +46,13 @@ def test_a_runs_file_cannot_choose_code_to_run(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="--policy planted:f"):
         replay_case(path, 0, model=MODEL, obs=OBS)
     assert not (tmp_path / "ran").exists()
+
+
+def test_a_condition_held_at_one_value_is_left_out_of_the_report(tmp_path):
+    out = str(tmp_path / "out")
+    obs = tmp_path / "obs.yaml"
+    obs.write_text(open(OBS).read() + "\nbox:\n  slope_deg: [0.0, 0.0]\n  friction: [0.8, 0.8]\n")
+    check(MODEL, "examples.policies:zero", str(obs), runs=8, out_dir=out, workers=1, progress=False, render=False)
+    md, page = open(os.path.join(out, "report.md")).read(), open(os.path.join(out, "report.html")).read()
+    assert "**Ground slope**" not in md and "<h3>Ground slope" not in page and "<h3>Extra payload" in page
+
