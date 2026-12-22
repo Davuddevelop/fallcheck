@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New example: a Unitree Go2 walking with a load, an older and a newer policy compared on identical conditions (docs/go2-example.md).
 - **Walking robots.** New observation term `gait_phase`; `joint_pos` and `joint_vel` can name their own `joints:`; `base_ang_vel` can be measured at a site; `robot.keyframe`, `push.body` and `fall.body`. New example: a Unitree G1 humanoid (docs/g1-example.md).
 - Fixed: the floor friction condition did nothing on models that list their contacts as `<pair>`.
 - Fixed: the report crashed when a condition was held at a single value.

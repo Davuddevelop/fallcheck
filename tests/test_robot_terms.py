@@ -89,3 +89,26 @@ def test_g1_policy_walks_when_nothing_pushes_it():
     for _ in range(300):
         obs = env.step(pol(obs))
     assert not env.is_down() and env.data.qpos[0] > 2.0               # 6 s at 0.5 m/s: it went about 3 m
+
+
+GO2 = os.path.join(os.path.dirname(G1), "go2")
+
+
+def test_the_two_go2_configs_test_the_same_box():
+    old, new = (load_config(os.path.join(GO2, f"obs_{v}.yaml")) for v in ("old", "new"))
+    for part in ("box", "episode", "fall", "push", "control", "init_noise"):
+        assert old.resolved.get(part) == new.resolved.get(part), part
+    assert old.joint_names == new.joint_names and old.obs_dim == new.obs_dim == 45
+
+
+@pytest.mark.skipif(not os.path.exists(os.path.join(GO2, "third_party", "new", "policy.onnx")), reason="run examples/go2/setup.py to fetch the Go2")
+@pytest.mark.parametrize("version", ["old", "new"])
+def test_go2_policies_walk_with_a_load(version):
+    from fallcheck.policy import load_policy
+    env = Env(os.path.join(GO2, "third_party", "menagerie", "unitree_go2", f"fallcheck_{version}.xml"),
+              load_config(os.path.join(GO2, f"obs_{version}.yaml")))
+    pol = load_policy(os.path.join(GO2, "third_party", version, "policy.onnx"))
+    obs = env.reset(conditions(payload_kg=5.0), 0)
+    for _ in range(300):
+        obs = env.step(pol(obs))
+    assert not env.is_down() and env.data.qpos[0] > 2.0               # 6 s at 0.5 m/s

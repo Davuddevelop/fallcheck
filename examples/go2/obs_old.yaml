@@ -1,0 +1,50 @@
+# Unitree Go2, the older policy (unitree-go2-velocity-flat).
+# Everything below the "test box" line must be the same in obs_old.yaml and obs_new.yaml, so the two can be compared.
+robot:
+  base_body: base
+  init_height: 0.35
+
+observation:
+  - {term: base_ang_vel,      scale: 1.0}
+  - {term: projected_gravity, scale: 1.0}
+  - {term: command,           value: [0.5, 0.0, 0.0]}   # walk forwards at 0.5 m/s
+  - {term: joint_pos,         scale: 1.0}
+  - {term: joint_vel,         scale: 1.0}
+  - {term: last_action,       scale: 1.0}
+
+action:
+  scale: 0.5
+  joints:                   # the order the policy uses, with its default stance
+    FL_hip_joint: -0.1
+    FL_thigh_joint: 0.9
+    FL_calf_joint: -1.8
+    FR_hip_joint: 0.1
+    FR_thigh_joint: 0.9
+    FR_calf_joint: -1.8
+    RL_hip_joint: -0.1
+    RL_thigh_joint: 0.9
+    RL_calf_joint: -1.8
+    RR_hip_joint: 0.1
+    RR_thigh_joint: 0.9
+    RR_calf_joint: -1.8
+
+push:
+  window_s: 0.04             # two control steps, so the push applied equals the push requested
+
+control:
+  rate_hz: 50
+
+# ---- test box: chosen by us for this example, not a standard ----
+episode:
+  duration_s: 6.0
+fall:
+  tilt_deg: 45.0
+  min_height: 0.15
+box:
+  push_impulse:       [0.0, 30.0]     # N*s, requested
+  push_yaw_deg:       [0.0, 360.0]
+  push_time:          [2.0, 3.0]
+  slope_deg:          [0.0, 0.0]
+  payload_kg:         [0.0, 5.0]      # the load on its back
+  friction:           [0.8, 0.8]
+  motor_weakness_pct: [0.0, 0.0]
