@@ -83,6 +83,29 @@ To ask "is policy A better than policy B?", run both on the same conditions and 
 
 To share a result, check it and strip your file paths with `fallcheck record runs.jsonl --share out.jsonl`. What a shared record contains, and the consent note it needs: [docs/record-format.md](docs/record-format.md).
 
+### On every new version, automatically
+
+Add one file to your repository and GitHub tests each new policy against the last one, on the same conditions. If the new one falls more, the check turns red:
+
+```yaml
+# .github/workflows/fallcheck.yml
+name: fallcheck
+on: pull_request
+permissions: {contents: read}
+jobs:
+  fallcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Davuddevelop/fallcheck@master
+        with:
+          model: robot/scene.xml
+          policy: policies/walk.onnx
+          obs: obs.yaml
+```
+
+It runs on GitHub's machines or your own, and sends nothing anywhere else. How it decides, and what it can miss: [docs/github-check.md](docs/github-check.md). The same check by hand: `fallcheck gate --model … --policy new.onnx --baseline old.onnx --obs obs.yaml`.
+
 ## How it works
 
 1. You describe the setup in a YAML file: what the policy sees, how its output becomes joint targets, the control rate, and the *test box*.
@@ -121,7 +144,7 @@ fallcheck records both numbers for every run and groups its tables by the reques
 
 | | |
 |---|---|
-| `src/fallcheck/` | the tool (about 1,200 lines): `stats`, `config`, `sampling`, `sim`, `policy`, `runner`, `replay`, `report`, `compare`, `inspect_model`, `cli` |
+| `src/fallcheck/` | the tool (about 1,200 lines): `stats`, `config`, `sampling`, `sim`, `policy`, `runner`, `replay`, `report`, `compare`, `gate`, `inspect_model`, `cli` |
 | `examples/` | the example quadruped, a trainer (`train_ppo.py`), a policy exporter (`export_policy.py`), pre-trained policies, `go1/` |
 | `docs/` | `how-it-works.md` (a beginner's lesson), `exporting-your-policy.md`, `comparing-policies.md`, `go1-example.md`, `example-results.md`, `record-format.md` |
 | `tests/` | the `pytest` suite |

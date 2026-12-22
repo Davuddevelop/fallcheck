@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **New: `fallcheck gate`, and a GitHub check that runs it.** It tests a new policy against the last version on the same conditions and exits 1 if the new one falls more. "More" is decided by an exact sign test on the conditions where only one of the two fell. `action.yml` runs it on every pull request, taking the last version from the base branch. See docs/github-check.md.
 - **Security:** `fallcheck replay` no longer runs a Python policy (`module:function`) because a runs file names it. A file from someone else could have run code of their choosing. Name it yourself with `--policy` if you trust it. ONNX and TorchScript policies replay as before.
 - Added `NOTICE`, `TRADEMARKS.md` and `SECURITY.md`, and a sign-off line for contributions. The licence is unchanged (Apache-2.0).
 - A web page (`docs/index.html`): 600 recorded Go1 runs you scroll through. The tool itself is unchanged.

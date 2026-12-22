@@ -1,4 +1,4 @@
-# The command line: fallcheck run | replay | report | compare | inspect | record.
+# The command line: fallcheck run | gate | replay | report | compare | inspect | record.
 from __future__ import annotations
 
 import argparse
@@ -26,6 +26,17 @@ def main(argv=None):
     r.add_argument("--workers", type=int, default=None, help="processes (default: all cores)")
     r.add_argument("--no-render", action="store_true", help="skip the replay GIF")
 
+    g = sub.add_parser("gate", help="is this version worse than the last one? exit code 1 if it falls more, 2 if it could not be checked")
+    g.add_argument("--model", required=True, help="MuJoCo MJCF .xml file")
+    g.add_argument("--policy", required=True, help="the new version")
+    g.add_argument("--obs", required=True, help="YAML with the observation/action layout and the test box, used for both versions")
+    g.add_argument("--baseline", help="the last version: a policy file")
+    g.add_argument("--baseline-ref", help="or a git commit or branch, to take the same policy file from there")
+    g.add_argument("--runs", type=int, default=600)
+    g.add_argument("--out", default="fallcheck_out/gate", help="output folder")
+    g.add_argument("--workers", type=int, default=None, help="processes (default: all cores)")
+    g.add_argument("--no-render", action="store_true", help="skip the replay GIF")
+
     q = sub.add_parser("replay", help="re-run one case from runs.jsonl exactly")
     q.add_argument("runs_file"); q.add_argument("--run", type=int, required=True)
     q.add_argument("--gif", help="also render the replay to this GIF file")
@@ -49,7 +60,7 @@ def main(argv=None):
 
     a = p.parse_args(argv)
     try:
-        return {"run": _run, "replay": _replay, "report": _report, "compare": _compare, "inspect": _inspect, "record": _record}[a.cmd](a)
+        return {"run": _run, "gate": _gate, "replay": _replay, "report": _report, "compare": _compare, "inspect": _inspect, "record": _record}[a.cmd](a)
     except (ValueError, FileNotFoundError, ImportError) as e:   # friendly one-line errors for config mistakes
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -74,6 +85,22 @@ def _run(a) -> int:
     if fallen:
         print(f"Replay a fall:     fallcheck replay {runs_file} --run {fallen[0]['run']} --gif fall.gif")
     return 0
+
+
+def _gate(a) -> int:
+    from .gate import gate, summary
+    r = gate(a.model, a.policy, a.obs, baseline=a.baseline, baseline_ref=a.baseline_ref, runs=a.runs, out_dir=a.out,
+             workers=a.workers, render=not a.no_render)
+    text = summary(r)
+    with open(os.path.join(a.out, "gate.md"), "w", encoding="utf-8") as f:
+        f.write(text)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):                  # GitHub shows this file on the check's page
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+            f.write(text)
+    print("\n" + text.split("\n\n<sub>")[0].replace("**", "").replace("## ", ""))
+    print("\nThis compares the versions inside the declared box, in simulation. It does not show that a robot is safe.")
+    print(f"Open the report:   {os.path.join(r['new_dir'], 'report.html')}")
+    return 1 if r["verdict"] == "worse" else 0
 
 
 def _replay(a) -> int:

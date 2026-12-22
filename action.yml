@@ -1,0 +1,89 @@
+# The GitHub check: is this policy worse than the last version? See docs/github-check.md.
+name: fallcheck
+description: Tests a robot policy against its last version in MuJoCo, on the same random pushes, slopes and loads, and fails if the new one falls more.
+branding: {icon: activity, color: orange}
+
+inputs:
+  model:
+    description: The MuJoCo .xml of the robot
+    required: true
+  policy:
+    description: The policy file to test (.onnx, or .pt)
+    required: true
+  obs:
+    description: The YAML with the observation and action layout and the test box
+    required: true
+  baseline:
+    description: A policy file to compare with. Left empty, the same file on the base branch is used
+    default: ""
+  runs:
+    description: Simulated runs for each version. More runs find smaller differences
+    default: "600"
+  report:
+    description: Keep the full report as a download on the check's page
+    default: "true"
+
+outputs:
+  result:
+    description: passed, worse, or error
+    value: ${{ steps.gate.outputs.result }}
+
+runs:
+  using: composite
+  steps:
+    - id: python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+        update-environment: false          # your own Python is left alone
+
+    # Every value goes through the environment, never into the script's text, so nothing in it can run as a command.
+    - name: Install fallcheck
+      shell: bash
+      env:
+        PY: ${{ steps.python.outputs.python-path }}
+        HERE: ${{ github.action_path }}
+        POLICY: ${{ inputs.policy }}
+      run: |
+        "$PY" -m venv "$RUNNER_TEMP/fallcheck-venv"
+        BIN="$RUNNER_TEMP/fallcheck-venv/bin"; [ -d "$BIN" ] || BIN="$RUNNER_TEMP/fallcheck-venv/Scripts"
+        "$BIN/python" -m pip install --quiet --disable-pip-version-check "$HERE"
+        case "$POLICY" in *.pt|*.pth) "$BIN/python" -m pip install --quiet "$HERE[torch]";; esac
+        echo "FALLCHECK_BIN=$BIN" >> "$GITHUB_ENV"
+
+    - id: gate
+      name: Compare with the last version
+      shell: bash
+      env:
+        MODEL: ${{ inputs.model }}
+        POLICY: ${{ inputs.policy }}
+        OBS: ${{ inputs.obs }}
+        BASELINE: ${{ inputs.baseline }}
+        RUNS: ${{ inputs.runs }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+      run: |
+        set +e
+        if [ -n "$BASELINE" ]; then
+          AGAINST=(--baseline "$BASELINE")
+        elif [ -z "$BASE_SHA" ] || [ -z "${BASE_SHA//0/}" ]; then
+          echo "::error::There is no last version to compare with on this event. Run on pull_request, or set 'baseline'."
+          echo "result=error" >> "$GITHUB_OUTPUT"; exit 2
+        else
+          git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA" || { echo "result=error" >> "$GITHUB_OUTPUT"; exit 2; }
+          AGAINST=(--baseline-ref "$BASE_SHA")
+        fi
+        "$FALLCHECK_BIN/fallcheck" gate --model "$MODEL" --policy "$POLICY" --obs "$OBS" "${AGAINST[@]}" \
+          --runs "$RUNS" --out "$RUNNER_TEMP/fallcheck-report" --no-render
+        CODE=$?
+        case $CODE in 0) R=passed;; 1) R=worse; echo "::error::The new policy falls more than the last version. See the summary.";; *) R=error;; esac
+        echo "result=$R" >> "$GITHUB_OUTPUT"
+        exit $CODE
+
+    - if: always() && inputs.report == 'true' && steps.gate.outputs.result != 'error'
+      uses: actions/upload-artifact@v4
+      with:
+        name: fallcheck-report-${{ github.job }}-${{ strategy.job-index }}
+        path: |
+          ${{ runner.temp }}/fallcheck-report/gate.md
+          ${{ runner.temp }}/fallcheck-report/new/report.html
+        if-no-files-found: ignore

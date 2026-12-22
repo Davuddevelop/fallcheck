@@ -1,0 +1,34 @@
+# Runs this repository's own GitHub check on the example robot: once where it must pass, once where it must turn red.
+name: the check itself
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  passes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        uses: ./
+        with: {model: examples/quadruped.xml, policy: examples/policy.onnx, obs: examples/obs.yaml, baseline: "examples.policies:zero", runs: "300"}
+      - run: test "$RESULT" = passed
+        env: {RESULT: "${{ steps.check.outputs.result }}"}
+  turns-red:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        continue-on-error: true
+        uses: ./
+        with: {model: examples/quadruped.xml, policy: "examples.policies:zero", obs: examples/obs.yaml, baseline: examples/policy.onnx, runs: "300"}
+      - run: test "$RESULT" = worse
+        env: {RESULT: "${{ steps.check.outputs.result }}"}
+  against-the-base-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        uses: ./
+        with: {model: examples/quadruped.xml, policy: examples/policy.onnx, obs: examples/obs.yaml, runs: "100"}
+      - run: test "$RESULT" = passed
+        env: {RESULT: "${{ steps.check.outputs.result }}"}
