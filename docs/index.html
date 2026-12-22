@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="A free tool that pushes a simulated robot hundreds of times, counts the falls, and tells you how sure it is.">
+<meta name="theme-color" content="#0b0714">
+<meta property="og:title" content="How often does your robot fall?">
+<meta property="og:description" content="A free tool that pushes a simulated robot hundreds of times, counts the falls, and tells you how sure it is.">
+<meta property="og:image" content="https://davuddevelop.github.io/fallcheck/site/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<title>fallcheck: how often does your robot fall?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{--ink:#0b0714;--panel:#120d20;--line:#2a2342;--text:#eceaf5;--dim:#aaa4c2;--fall:#ff7a14;--gut:clamp(20px,5vw,72px);
+--display:"Pixelify Sans","Courier New",monospace;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;color-scheme:dark}
+*{box-sizing:border-box}
+html{background:var(--ink);scroll-behavior:smooth}
+body{margin:0;background:var(--ink);color:var(--text);font:400 clamp(17px,1.2vw,19px)/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}:focus-visible{outline:2px solid var(--text);outline-offset:4px}
+#stage{position:fixed;inset:0;width:100%;height:100%;height:100lvh;image-rendering:pixelated;display:block}
+#labels{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden}
+#labels div{position:absolute;left:0;top:0;text-align:center;white-space:nowrap;font:500 14px/1.35 var(--mono);color:var(--text);background:#0b0714cc;padding:5px 9px;opacity:0}
+#labels b{display:block;font:500 22px/1.2 var(--mono)}#labels .hot b{color:var(--fall)}
+.mast{position:fixed;inset:0 0 auto;z-index:1;display:flex;justify-content:space-between;align-items:center;padding:calc(16px + env(safe-area-inset-top,0px)) var(--gut) 16px}
+.mast a{text-decoration:none}.mark{display:flex;align-items:center;gap:10px;font:700 25px var(--display)}.mark img{width:38px;height:38px}
+.gh{font:500 15px var(--mono);background:var(--ink);border:1px solid var(--text);padding:8px 13px}.gh:hover{background:var(--text);color:var(--ink)}
+main{position:relative;z-index:2;pointer-events:none}main a,main button,main pre{pointer-events:auto}
+section{height:calc(var(--len)*1vh);height:calc(var(--len)*1svh)}
+.pin{position:sticky;top:0;height:100vh;height:100svh;display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start;padding:clamp(96px,15vh,150px) var(--gut) 40px}
+.pin>*{max-width:30em}
+h1,h2{font-family:var(--display);font-weight:700;line-height:1;margin:0 0 .4em;text-wrap:balance}
+h1{font-size:clamp(46px,7.2vw,116px);max-width:9.5em!important}h2{font-size:clamp(38px,5vw,78px);max-width:11em!important}
+.pin p{margin:0 0 1em;text-wrap:pretty;background:var(--ink);padding:12px 16px}h1,h2{text-shadow:0 0 22px #0b0714aa}
+.o{color:var(--fall)}.fine{font-size:15px;color:var(--dim)}
+.btn{display:inline-block;background:var(--text);color:var(--ink);font:500 16px var(--mono);text-decoration:none;padding:14px 20px;border:0;cursor:pointer}
+.btn:hover{background:var(--fall)}.btn:active{transform:translateY(2px)}
+.count{font:700 clamp(84px,14vw,230px)/.85 var(--display);color:var(--fall);margin:0!important;padding:.1em .16em .06em!important;font-variant-numeric:tabular-nums;max-width:none!important}
+.end{background:var(--ink);pointer-events:auto;border-top:1px solid var(--line);padding:clamp(56px,10vh,110px) var(--gut);height:auto;min-height:100svh}
+.end .cols{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(28px,6vw,96px);align-items:start}
+.cmd{position:relative;background:var(--panel);border:1px solid var(--line);margin:0 0 18px}
+pre{margin:0;padding:20px;overflow-x:auto;font:400 15px/1.75 var(--mono)}
+.cmd button{font:500 14px var(--mono);background:none;border:0;border-top:1px solid var(--line);color:var(--text);width:100%;padding:12px 20px;text-align:left;cursor:pointer}.cmd button:hover{background:var(--text);color:var(--ink)}
+.end ul{margin:0;padding:0;list-style:none}.end li{padding:14px 0;border-top:1px solid var(--line)}.end li:last-child{border-bottom:1px solid var(--line)}
+footer{position:relative;z-index:2;background:var(--ink);padding:0 var(--gut) calc(40px + env(safe-area-inset-bottom,0px));font-size:15px;color:var(--dim)}footer p{margin:0 0 .5em;max-width:62em}
+@media(max-width:760px){.end .cols{grid-template-columns:minmax(0,1fr)}#labels div{font-size:11px;padding:4px 5px}#labels b{font-size:14px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<canvas id="stage" aria-hidden="true"></canvas><div id="labels" aria-hidden="true"></div>
+<header class="mast"><a class="mark" href="#top"><img src="logo.svg" alt="">fallcheck</a><a class="gh" href="https://github.com/Davuddevelop/fallcheck">GitHub</a></header>
+<main id="top">
+<section data-scene="hero" style="--len:150"><div class="pin">
+  <h1>How often does your robot fall?</h1>
+  <p>fallcheck pushes a simulated robot hundreds of times and counts. Free and open source.</p>
+  <a class="btn" href="#run">Run it yourself</a>
+</div></section>
+<section data-scene="crowd" style="--len:190"><div class="pin">
+  <h2>Here are 600 of them.</h2>
+  <p>One robot per run. Each gets its own random push, slope, load, floor grip and motor strength.</p>
+</div></section>
+<section data-scene="push" style="--len:420"><div class="pin">
+  <p class="count" id="count">0</p>
+  <p>fell so far. Keep scrolling: these are the recorded runs, lined up at the moment of the push.</p>
+</div></section>
+<section data-scene="result" style="--len:170"><div class="pin">
+  <h2><span class="o" data-v="falls">43</span> of <span data-v="n">600</span> fell.</h2>
+  <p>That's <span data-v="rate">7.2</span>%. The true rate in these conditions is probably between <span data-v="lo">5.4</span>% and <span data-v="hi">9.5</span>%.</p>
+</div></section>
+<section data-scene="sort" style="--len:300"><div class="pin">
+  <h2>Now sort them by push.</h2>
+  <p>The hardest quarter of the range did <span data-v="hot">38</span> of the <span data-v="falls">43</span>. That's where to train next.</p>
+</div></section>
+<section class="end" id="run">
+  <h2>Run it yourself.</h2>
+  <div class="cols"><div>
+    <div class="cmd"><pre id="cmd">git clone https://github.com/Davuddevelop/fallcheck
+cd fallcheck
+uv venv --python 3.11
+uv pip install -e .
+uv run python examples/quickstart.py</pre><button type="button" id="copy">Copy the commands</button></div>
+    <p class="fine">Needs git and <a href="https://docs.astral.sh/uv/">uv</a>. The quickstart runs a small example robot 300 times and opens the report. The robots above are <code>examples/go1/run.py</code>.</p>
+  </div>
+  <ul>
+    <li>Works with any MuJoCo model and an ONNX, TorchScript or Python policy.</li>
+    <li>Any run can be replayed exactly from its file.</li>
+    <li>It's a simulation. A low fall rate here doesn't prove a real robot is safe.</li>
+    <li>Didn't work? <a href="https://github.com/Davuddevelop/fallcheck/issues">Tell me where you got stuck.</a></li>
+  </ul></div>
+</section>
+</main>
+<footer><p>Go1 example: 600 runs of a policy trained in the same range of conditions, MuJoCo <span data-v="mujoco">4.2.0</span>, pushes from 0 to 20 N·s as requested. Drawn on level ground; the real runs had slopes.</p>
+<p>Robot: Unitree Go1 from MuJoCo Menagerie, BSD-3-Clause (<a href="site/go1-LICENSE.txt">licence</a>). Not affiliated with Unitree Robotics or Google DeepMind.</p></footer>
+<script src="site/three.min.js"></script><script src="site/data.js"></script><script src="site/scene.js"></script>
+</body>
+</html>

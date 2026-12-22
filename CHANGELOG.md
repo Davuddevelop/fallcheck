@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A web page (`docs/index.html`): 600 recorded Go1 runs you scroll through. The tool itself is unchanged.
 - The replay GIF is easier to read: a light studio with a grid on the floor, one shadow, smoother edges, half speed, and the camera fits the size of the robot. The physics is unchanged (replay still matches bit for bit).
 - The report shows the per-condition charts three across with ranges on the axis and the numbers folded away. `fallcheck run` ends by saying which file to open and how to replay a fall.
 - README starts with the replay, three commands and the report.
