@@ -9,7 +9,7 @@ version = "0.1.0"
 description = "Measure how often a MuJoCo robot policy falls under pushes, slopes, payloads and weak motors, with an honest 95% interval."
 readme = "README.md"
 license = { text = "Apache-2.0" }
-requires-python = ">=3.10"
+requires-python = ">=3.11"   # mujoco 4.2.0 needs 3.11
 # mujoco is pinned EXACTLY: bit-for-bit replay is only promised for the same MuJoCo version.
 dependencies = [
     "mujoco==4.2.0",

@@ -8,3 +8,4 @@ fallcheck_out/
 *.local.md
 examples/go1/menagerie/
 examples/playground_go1/third_party/
+uv.lock

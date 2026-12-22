@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fixed: `uv run` failed to resolve dependencies. The package said it supports Python 3.10, but the pinned MuJoCo 4.2.0 needs 3.11, so `requires-python` is now `>=3.11`.
 - The report page and the replay GIF are redesigned. The page opens with the answer over a pixel-art sky, shows the falls as dots, puts the worst fall's conditions in chips with a copyable replay command, and orders the per-condition charts by how much they change the result. It still works offline as one file. The replay is 640 x 480, seen from the side so the push crosses the picture, with a push arrow, a result band and a timeline, and the last frame holds. No new dependencies.
 - `fallcheck record runs.jsonl` checks a runs file against the record format (docs/record-format.md): it re-draws every run's conditions from the seeds and the box, so a file that was edited or not sampled uniformly is flagged. `--share` writes a copy with local file paths removed. New `record_format` field in `meta`.
 - New observation term `base_lin_vel`: the base's linear velocity in the body frame, or at a named site (`{term: base_lin_vel, site: imu}`) like an IMU velocimeter.
