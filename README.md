@@ -1,5 +1,7 @@
 # fallcheck
 
+![How often does your robot fall? A field of small robot dogs under a pixel sunset](docs/site/card.png)
+
 **Push, tilt and load a simulated robot hundreds of times, and find out how often it falls, with an honest 95% interval and a replay of the worst fall.**
 
 ![A simulated Unitree Go1 is pushed from the side and falls, with the test conditions on the frame](docs/go1_worst_fall.gif)
