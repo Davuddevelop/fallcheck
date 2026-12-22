@@ -1,0 +1,19 @@
+# The tests on macOS, once a week and whenever someone presses "Run workflow". Not on every change: GitHub's free Macs
+# are often all busy, and a job that never gets one is reported as a failure though nothing is wrong.
+name: tests on macOS
+on:
+  schedule: [{cron: "23 3 * * 1"}]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.13"}
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
+      - run: python examples/quickstart.py --no-open
+        env: {MUJOCO_GL: disabled}

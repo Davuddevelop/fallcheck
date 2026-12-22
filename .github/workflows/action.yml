@@ -1,6 +1,8 @@
 # Runs this repository's own GitHub check on the example robot: once where it must pass, once where it must turn red.
 name: the check itself
-on: [push, pull_request]
+on:
+  push: {branches: [master]}
+  pull_request:
 permissions:
   contents: read
 jobs:
