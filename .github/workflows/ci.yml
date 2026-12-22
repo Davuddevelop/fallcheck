@@ -1,6 +1,8 @@
 # Runs the tests on Linux, macOS and Windows.
 name: tests
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ${{ matrix.os }}

@@ -63,8 +63,13 @@ class CallablePolicy:
         return np.asarray(self.fn(obs))
 
 
+def is_code(spec: str) -> bool:
+    """True for `module:function`: loading it runs Python, unlike a network file."""
+    return ":" in spec and not os.path.exists(spec) and not spec.lower().endswith((".onnx", ".pt", ".pth"))
+
+
 def load_policy(spec: str):
-    if ":" in spec and not os.path.exists(spec) and not spec.lower().endswith((".onnx", ".pt", ".pth")):
+    if is_code(spec):
         return CallablePolicy(spec)
     if not os.path.exists(spec):
         raise FileNotFoundError(f"Policy file not found: {spec}")

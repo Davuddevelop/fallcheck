@@ -15,7 +15,7 @@ def test_short_run_writes_files_and_replays_exactly(tmp_path):
         assert os.path.getsize(os.path.join(out, name)) > 0
     assert re.search(r"fall(s)? in 6 runs", open(os.path.join(out, "report.md")).read())
     for run in (0, 3):
-        _, same = replay_case(os.path.join(out, "runs.jsonl"), run)
+        _, same = replay_case(os.path.join(out, "runs.jsonl"), run, policy="examples.policies:zero")
         assert same                                   # bit-for-bit on this machine
 
 
@@ -29,3 +29,20 @@ def test_render_worst_run_to_gif(tmp_path):
     out = str(tmp_path / "out")
     check(MODEL, "examples.policies:zero", OBS, runs=3, out_dir=out, workers=1, progress=False, render=True)
     assert os.path.getsize(os.path.join(out, "worst_fall.gif")) > 1000
+
+
+def test_a_runs_file_cannot_choose_code_to_run(tmp_path, monkeypatch):
+    """Runs files are meant to be shared. One that names a Python policy must not get it imported by being replayed."""
+    import json
+    import pytest
+    out = str(tmp_path / "out")
+    check(MODEL, "examples.policies:zero", OBS, runs=2, out_dir=out, workers=1, progress=False, render=False)
+    path = os.path.join(out, "runs.jsonl")
+    lines = open(path).read().splitlines()
+    meta = {**json.loads(lines[0]), "policy": "planted:f", "policy_hash": None}
+    open(path, "w").write("\n".join([json.dumps(meta), *lines[1:]]) + "\n")
+    (tmp_path / "planted.py").write_text(f"open({str(tmp_path / 'ran')!r}, 'w').write('x')\ndef f(o): return [0] * 12\n")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="--policy planted:f"):
+        replay_case(path, 0, model=MODEL, obs=OBS)
+    assert not (tmp_path / "ran").exists()

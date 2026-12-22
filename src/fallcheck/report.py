@@ -100,7 +100,7 @@ def write_reports(out_dir: str, result, render: bool = True) -> list:
         gif = None
     else:
         try:
-            _, same = replay_case(os.path.join(out_dir, "runs.jsonl"), s["worst"]["run"], gif=gif)
+            _, same = replay_case(os.path.join(out_dir, "runs.jsonl"), s["worst"]["run"], policy=meta["policy"], gif=gif)
             if not same:
                 print("warning: replaying the worst run did not reproduce the stored numbers exactly.")
         except Exception as e:   # rendering needs OpenGL; the numbers must not be lost if it is missing

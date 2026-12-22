@@ -7,7 +7,7 @@ import os
 import numpy as np
 
 from .config import load_config
-from .policy import file_hash, load_policy
+from .policy import file_hash, is_code, load_policy
 from .runner import read_runs
 from .sampling import Conditions
 from .sim import Env, run_episode
@@ -22,6 +22,10 @@ def replay_case(runs_path: str, run: int, model=None, policy=None, obs=None, gif
     rec = next((r for r in rows if r["run"] == run), None)
     if rec is None:
         raise ValueError(f"run {run} not found (file has runs 0..{len(rows) - 1}).")
+    if not policy and is_code(str(meta["policy"])):
+        # a runs file can come from someone else, and this name would import and run a module of their choosing
+        raise ValueError(f"this run used the Python policy {meta['policy']!r}, and replaying it runs that code. If you trust "
+                         f"it, say so by naming it: --policy {meta['policy']}")
     model, policy, obs = model or meta["model"], policy or meta["policy"], obs or meta["obs"]
     for label, path, want in (("model", model, meta["model_hash"]), ("policy", policy, meta["policy_hash"])):
         if want and os.path.exists(path) and file_hash(path) != want:

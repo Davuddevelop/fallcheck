@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Security:** `fallcheck replay` no longer runs a Python policy (`module:function`) because a runs file names it. A file from someone else could have run code of their choosing. Name it yourself with `--policy` if you trust it. ONNX and TorchScript policies replay as before.
 - Added `NOTICE`, `TRADEMARKS.md` and `SECURITY.md`, and a sign-off line for contributions. The licence is unchanged (Apache-2.0).
 - A web page (`docs/index.html`): 600 recorded Go1 runs you scroll through. The tool itself is unchanged.
 - The replay GIF is easier to read: a light studio with a grid on the floor, one shadow, smoother edges, half speed, and the camera fits the size of the robot. The physics is unchanged (replay still matches bit for bit).
