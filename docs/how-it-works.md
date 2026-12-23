@@ -129,6 +129,9 @@ So fallcheck:
 The per-condition tables group runs by the **requested** value, because that is the number you control. Tests for this are in
 `tests/test_push.py`. Code: `sim.py: Env.step`.
 
+To make the two numbers equal, choose a window that is a whole number of control steps (`push: {window_s: 0.04}` at
+50 Hz). `run` and `gate` print a note when it is not, and `inspect --write` starts you with one that is.
+
 > **Check yourself:** with a 20 ms control step, what window length would make delivered equal requested for every start time?
 > (Hint: the window would have to be a whole number of control steps. Which?)
 

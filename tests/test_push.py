@@ -37,3 +37,17 @@ def test_zero_push_delivers_nothing():
 def test_delivered_is_never_outside_80_to_120_percent_with_default_window():
     for t in np.linspace(0.5, 1.5, 23):
         assert 0.8 - 1e-9 <= delivered(float(t)) / 3.0 <= 1.2 + 1e-9
+
+
+def test_a_window_that_splits_a_control_step_is_pointed_out(tmp_path, capsys):
+    import yaml
+    from conftest import OBS
+    from fallcheck.cli import _push_note
+    _push_note(OBS)                                              # the default, 0.05 s at 50 Hz: two and a half steps
+    assert "window_s: 0.04" in capsys.readouterr().err
+    doc = yaml.safe_load(open(OBS))
+    doc["push"] = {"window_s": 0.04}
+    path = tmp_path / "obs.yaml"
+    path.write_text(yaml.safe_dump(doc))
+    _push_note(str(path))
+    assert capsys.readouterr().err == ""

@@ -64,5 +64,7 @@ def starter_yaml(info: dict) -> str:
     lines += ["", "action:", "  scale: 0.25",
               "  confirmed_order: false   # fallcheck will not run until this is true: check the joint order below matches your policy",
               "  joints:"] + [f"    {j['name']}: {round(j['default'], 4)}" for j in ok]
-    lines += ["", "control:", f"  rate_hz: {50 if 50 in info['rates'] else (info['rates'] or [50])[0]}"]
+    rate = 50 if 50 in info['rates'] else (info['rates'] or [50])[0]
+    lines += ["", "control:", f"  rate_hz: {rate}"]
+    lines += ["", "push:", f"  window_s: {max(1, round(0.05 * rate)) / rate:g}   # whole control steps, so the push applied equals the push requested"]
     return "\n".join(lines) + "\n"

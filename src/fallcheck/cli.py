@@ -66,8 +66,21 @@ def main(argv=None):
         return 2
 
 
+def _push_note(obs: str) -> None:
+    """A push is switched on for whole control steps, so a window that is not a whole number of them applies more or less
+    than was asked (docs/how-it-works.md). Say so, and say what to write instead."""
+    from .config import load_config
+    cfg = load_config(obs)
+    steps = cfg.push_window_s * cfg.rate_hz
+    if abs(steps - round(steps)) > 1e-9:
+        print(f"note: the push window ({cfg.push_window_s:g} s) is not a whole number of control steps, so the push applied can differ "
+              f"from the push requested. To make them equal, add to your YAML:  push: {{window_s: {max(1, round(steps)) / cfg.rate_hz:g}}}",
+              file=sys.stderr)
+
+
 def _run(a) -> int:
     from .runner import check
+    _push_note(a.obs)
     res = check(a.model, a.policy, a.obs, runs=a.runs, out_dir=a.out, seed_sampling=a.seed_sampling,
                 seed_sim=a.seed_sim, seed_policy=a.seed_policy, workers=a.workers, render=not a.no_render)
     lo, hi = res.interval
@@ -89,6 +102,7 @@ def _run(a) -> int:
 
 def _gate(a) -> int:
     from .gate import gate, summary
+    _push_note(a.obs)
     r = gate(a.model, a.policy, a.obs, baseline=a.baseline, baseline_ref=a.baseline_ref, runs=a.runs, out_dir=a.out,
              workers=a.workers, render=not a.no_render)
     text = summary(r)
