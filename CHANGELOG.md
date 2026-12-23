@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: `report.html` and `report.md` showed a wrong confidence interval (the last condition's range) since the walking-robot change. The terminal output and `runs.jsonl` were right; `fallcheck report runs.jsonl` rewrites a correct report.
+
 - `run` and `gate` say so when the push window is not a whole number of control steps (the push applied then differs from the push requested), and `inspect --write` starts with one that is. Existing results are unchanged.
 - New example: a Unitree Go2 walking with a load, an older and a newer policy compared on identical conditions (docs/go2-example.md).
 - **Walking robots.** New observation term `gait_phase`; `joint_pos` and `joint_vel` can name their own `joints:`; `base_ang_vel` can be measured at a site; `robot.keyframe`, `push.body` and `fall.body`. New example: a Unitree G1 humanoid (docs/g1-example.md).

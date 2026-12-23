@@ -25,8 +25,8 @@ def summarize(meta: dict, rows: list) -> dict:
     breakdown = {}
     for name in CONDITIONS:
         vals = [r["conditions"][name] for r in rows]
-        lo, hi = box[name]                              # a condition held at one value has nothing to compare across
-        breakdown[name] = bin_counts(vals, [r["fell"] for r in rows], lo, hi) if hi > lo else []
+        low, high = box[name]                           # a condition held at one value has nothing to compare across
+        breakdown[name] = bin_counts(vals, [r["fell"] for r in rows], low, high) if high > low else []
     fell = [r for r in rows if r["fell"]]
     # Worst fall = the run that fell fastest. With no falls, show the closest call (largest tilt) and say so.
     worst = min(fell, key=lambda r: (r["fall_time"], r["run"])) if fell else max(rows, key=lambda r: (r["max_tilt_deg"], -r["run"]))

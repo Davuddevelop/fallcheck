@@ -56,3 +56,16 @@ def test_a_condition_held_at_one_value_is_left_out_of_the_report(tmp_path):
     md, page = open(os.path.join(out, "report.md")).read(), open(os.path.join(out, "report.html")).read()
     assert "**Ground slope**" not in md and "<h3>Ground slope" not in page and "<h3>Extra payload" in page
 
+
+
+def test_the_report_gives_the_interval_of_the_fall_rate(tmp_path):
+    """The interval in report.html and report.md once showed the last condition's range instead."""
+    from fallcheck.report import summarize
+    from fallcheck.runner import read_runs
+    from fallcheck.stats import wilson_interval
+    res = check(MODEL, "examples.policies:zero", OBS, runs=20, out_dir=str(tmp_path), render=False, workers=1)
+    s = summarize(*read_runs(str(tmp_path / "runs.jsonl")))
+    assert (s["lo"], s["hi"]) == wilson_interval(res.falls, res.n) == res.interval
+    low, high = (f"{100 * v:.1f}%" for v in res.interval)
+    assert f"between {low} and {high}" in (tmp_path / "report.html").read_text(encoding="utf-8")
+    assert f"{low} to {high}" in (tmp_path / "report.md").read_text(encoding="utf-8")
