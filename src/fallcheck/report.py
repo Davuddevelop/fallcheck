@@ -66,10 +66,16 @@ def findings(s: dict, min_falls: int = 3) -> list:
     return sorted(out, key=lambda f: -f["share"])
 
 
+def _towards(lo: float, hi: float) -> str:
+    """A quarter of the compass in words. 0 degrees pushes along +x, the way the example robots face at the start; 90 is their left."""
+    return {0: "front-left", 90: "back-left", 180: "back-right", 270: "front-right"}.get(round(lo), "") if round(hi - lo) == 90 else ""
+
+
 def _range_text(name: str, lo: float, hi: float) -> str:
     label, unit = LABELS[name]
     label = ("requested " + label.replace(" (requested)", "").lower()) if "(requested)" in label else label.lower()
-    return f"{label} {lo:.3g} to {hi:.3g}" + (f" {unit}" if unit else "")
+    where = _towards(lo, hi) if name == "push_yaw_deg" else ""
+    return f"{label} {lo:.3g} to {hi:.3g}" + (f" {unit}" if unit else "") + (f" (pushed towards its {where})" if where else "")
 
 
 def lead_sentences(s: dict) -> list:
@@ -152,6 +158,12 @@ def _version_line(meta: dict) -> str:
             f"{meta['base_seeds']['sampling']}/{meta['base_seeds']['sim']}/{meta['base_seeds']['policy']}")
 
 
+def _subject(meta: dict) -> str:
+    """What was tested, by file name only: full paths can show a user name."""
+    name = lambda p: str(p).replace("\\", "/").rsplit("/", 1)[-1]
+    return f"{name(meta['policy'])} on {name(meta['model'])}"
+
+
 def _box_rows(meta: dict):
     c = meta["config"]
     for name in CONDITIONS:
@@ -201,7 +213,8 @@ def _chart(s: dict, name: str) -> str:
                      f'<title>{lo:.2f}-{hi:.2f}: {falls}/{n} fell ({_pct(rate)}), 95% interval {_pct(a)}-{_pct(b)}</title></rect>')
         cx = x + (bw - 12) / 2
         parts.append(f'<line x1="{cx:.1f}" x2="{cx:.1f}" y1="{y(a):.1f}" y2="{y(b):.1f}" stroke="var(--ink)" stroke-width="1.5"/>')
-        parts.append(f'<text x="{cx:.1f}" y="{h - 8}" text-anchor="middle" class="tick">{lo:.3g}-{hi:.3g}</text>')
+        tick = (_towards(lo, hi) if name == "push_yaw_deg" else "") or f"{lo:.3g}-{hi:.3g}"
+        parts.append(f'<text x="{cx:.1f}" y="{h - 8}" text-anchor="middle" class="tick">{tick}</text>')
     return "".join(parts) + "</svg>"
 
 
@@ -238,6 +251,13 @@ def _spread(s: dict, name: str) -> float:
     return max(rates) - min(rates) if rates else 0.0
 
 
+def _more(cards: list) -> str:
+    if not cards:
+        return ""
+    title = "The other condition" if len(cards) == 1 else f"The other {len(cards)} conditions"
+    return f'<details><summary>{title}</summary><div class="grid">{"".join(cards)}</div></details>'
+
+
 def html_page(meta: dict, s: dict, gif, rows=None) -> str:
     e = html.escape
     order = sorted((c for c in CONDITIONS if s["breakdown"][c]), key=lambda nm: -_spread(s, nm))          # the conditions that matter most come first
@@ -272,6 +292,7 @@ body{{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-ap
 .eyebrow i{{width:16px;height:16px;display:inline-block;background:repeating-linear-gradient(-35deg,#221f24 0 3px,#2b7ba6 3px 6px,#ff7a14 6px 9px)}}
 .answer{{font-size:clamp(2.2rem,8vw,4rem);line-height:1.02;font-weight:800;letter-spacing:-.025em;margin:0}}
 .answer span{{color:#ff7a14}}
+.what{{font:13px ui-monospace,Menlo,Consolas,monospace;color:#cfc9e6;margin:0 0 6px;word-break:break-all}}
 .sub{{color:#d8d3ec;margin:8px 0 18px;max-width:60ch}}
 .dots{{width:100%;height:auto;display:block;margin:0}} .dots .ok{{fill:#6a6486}} .dots .fell{{fill:#ff7a14}} .dots .ring{{fill:none;stroke:#ff7a14;stroke-width:1}}
 main{{padding-top:6px;padding-bottom:40px}}
@@ -299,6 +320,7 @@ footer{{color:var(--muted);font-size:.78rem;margin-top:34px;word-break:break-wor
 </style></head><body>
 <header class="hero"><div class="wrap">
 <p class="eyebrow"><i></i>fallcheck report</p>
+<p class="what">{e(_subject(meta))}</p>
 <p class="answer"><span>{s['falls']} of {s['n']}</span> runs fell</p>
 <p class="sub">{_pct(s['rate'])}. The true rate is probably between {_pct(s['lo'])} and {_pct(s['hi'])} (95% Wilson interval), inside the test box below, in simulation.</p>
 {dots}
@@ -310,7 +332,7 @@ footer{{color:var(--muted);font-size:.78rem;margin-top:34px;word-break:break-wor
 <div class="cmd"><code>{e(cmd)}</code><button type="button" data-copy="{e(cmd)}">Copy</button></div>
 <h2>Where it falls</h2><p class="sub" style="color:var(--muted);margin:0 0 6px">Each condition cut into 4 equal ranges, the ones that change the result most first. Each range holds few runs, so read the whisker (the 95% interval), not just the bar.</p>
 <div class="grid">{''.join(cards[:3])}</div>
-<details><summary>The other {max(0, len(cards) - 3)} conditions</summary><div class="grid">{''.join(cards[3:])}</div></details>
+{_more(cards[3:])}
 <details><summary>The test box and the fall rule</summary><div class="scroll"><table>{box}</table></div>
 <p class="sub" style="color:var(--muted)">Delivered push impulse differs from the requested one because the push is applied in whole control steps; across runs delivered/requested ranged from {s['ratio_min']:.2f} to {s['ratio_max']:.2f}.</p></details>
 <footer>{e(_version_line(meta))}</footer>

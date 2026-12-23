@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The report names the policy and model it tested, and says push directions in words (front-left, back-right, ...) as well as degrees.
+
 - Fixed: `report.html` and `report.md` showed a wrong confidence interval (the last condition's range) since the walking-robot change. The terminal output and `runs.jsonl` were right; `fallcheck report runs.jsonl` rewrites a correct report.
 
 - `run` and `gate` say so when the push window is not a whole number of control steps (the push applied then differs from the push requested), and `inspect --write` starts with one that is. Existing results are unchanged.

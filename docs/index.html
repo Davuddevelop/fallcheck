@@ -24,7 +24,7 @@ a{color:inherit}:focus-visible{outline:2px solid var(--text);outline-offset:4px}
 #labels{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden}
 #labels div{position:absolute;left:0;top:0;text-align:center;white-space:nowrap;font:500 14px/1.35 var(--mono);color:var(--text);background:#0b0714cc;padding:5px 9px;opacity:0}
 #labels b{display:block;font:500 22px/1.2 var(--mono)}#labels .hot b{color:var(--fall)}
-.mast{position:fixed;inset:0 0 auto;z-index:1;display:flex;justify-content:space-between;align-items:center;padding:calc(16px + env(safe-area-inset-top,0px)) var(--gut) 16px}
+.mast{position:fixed;inset:0 0 auto;z-index:3;display:flex;justify-content:space-between;align-items:center;padding:calc(16px + env(safe-area-inset-top,0px)) var(--gut) 34px;background:linear-gradient(#0b0714f2 40%,#0b0714b0 65%,#0b071400)}
 .mast a{text-decoration:none}.mark{display:flex;align-items:center;gap:10px;font:700 25px var(--display)}.mark img{width:38px;height:38px}
 .gh{font:500 15px var(--mono);background:var(--ink);border:1px solid var(--text);padding:8px 13px}.gh:hover{background:var(--text);color:var(--ink)}
 main{position:relative;z-index:2;pointer-events:none}main a,main button,main pre{pointer-events:auto}
@@ -82,7 +82,7 @@ cd fallcheck
 uv venv --python 3.11
 uv pip install -e .
 uv run python examples/quickstart.py</pre><button type="button" id="copy">Copy the commands</button></div>
-    <p class="fine">Needs git and <a href="https://docs.astral.sh/uv/">uv</a>. The quickstart runs a small example robot 300 times and opens the report. The robots above are <code>examples/go1/run.py</code>.</p>
+    <p class="fine">Needs git and <a href="https://docs.astral.sh/uv/">uv</a>. The quickstart runs a small example robot 300 times and opens the report. The robots above are <code>examples/go1/run.py</code>. A Go2 with a load on its back, an older policy against a newer one: <code>uv run python examples/go2/run.py</code>.</p>
   </div>
   <ul>
     <li>Works with any MuJoCo model and an ONNX, TorchScript or Python policy.</li>
