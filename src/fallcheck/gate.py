@@ -95,7 +95,8 @@ def gate(model: str, policy: str, obs: str, baseline: str | None = None, baselin
                              f"compared. If you changed what the policy sees, compare them by hand. The reason: {e}") from e
     a, b = os.path.join(new_dir, "runs.jsonl"), os.path.join(old_dir, "runs.jsonl")
     c = compare(a, b)
-    return {**res, "falls_old": old.falls, "verdict": decide(c), "comparison": c, "p": sign_test(c["only_a"], c["only_b"]),
+    dead = [n for n, changed in new.meta.get("condition_effects", {}).items() if not changed]
+    return {**res, "not_tested": dead, "falls_old": old.falls, "verdict": decide(c), "comparison": c, "p": sign_test(c["only_a"], c["only_b"]),
             "places": [r for r in by_condition(a, b) if sign_test(*_only(a, b, r)) < ALPHA]}
 
 
@@ -133,6 +134,8 @@ def summary(r: dict) -> str:
     if v == "no difference found":
         out.append(f"\nThat is not proof that they are equal: a change of up to about {max(0.0, 100 * c['diff_hi']):.1f} points for the worse would "
                    "fit these runs too. More runs would narrow it.")
+    if r.get("not_tested"):
+        out.append(f"\n**Not tested:** {', '.join(r['not_tested'])} had no effect on the simulation.")
     if r["places"]:
         out += ["", "**Where they differ most** (leads to look at, not findings: with this many slices, some stand out by luck)", "",
                 "| condition | range | runs | new fell | last version fell |", "|---|---|---|---|---|"]

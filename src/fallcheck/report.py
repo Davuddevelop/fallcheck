@@ -26,7 +26,8 @@ def summarize(meta: dict, rows: list) -> dict:
     for name in CONDITIONS:
         vals = [r["conditions"][name] for r in rows]
         low, high = box[name]                           # a condition held at one value has nothing to compare across
-        breakdown[name] = bin_counts(vals, [r["fell"] for r in rows], low, high) if high > low else []
+        tested = high > low and meta.get("condition_effects", {}).get(name, True)
+        breakdown[name] = bin_counts(vals, [r["fell"] for r in rows], low, high) if tested else []
     fell = [r for r in rows if r["fell"]]
     # Worst fall = the run that fell fastest. With no falls, show the closest call (largest tilt) and say so.
     worst = min(fell, key=lambda r: (r["fall_time"], r["run"])) if fell else max(rows, key=lambda r: (r["max_tilt_deg"], -r["run"]))
@@ -158,6 +159,18 @@ def _version_line(meta: dict) -> str:
             f"{meta['base_seeds']['sampling']}/{meta['base_seeds']['sim']}/{meta['base_seeds']['policy']}")
 
 
+def checked_text(meta: dict) -> str:
+    """What the check before the campaign found. Older runs files have none: then nothing is claimed."""
+    effects = meta.get("condition_effects")
+    if effects is None:
+        return ""
+    words = lambda names: ", ".join(LABELS[n][0].replace(" (requested)", "").lower() for n in names)
+    dead = [n for n, changed in effects.items() if not changed]
+    if dead:
+        return f"NOT TESTED: {words(dead)} had no effect on the simulation, so these runs say nothing about it."
+    return f"Checked before the runs: {words(effects)} each changed the simulation." if effects else ""
+
+
 def _subject(meta: dict) -> str:
     """What was tested, by file name only: full paths can show a user name."""
     name = lambda p: str(p).replace("\\", "/").rsplit("/", 1)[-1]
@@ -178,6 +191,8 @@ def _box_rows(meta: dict):
 def markdown(meta: dict, s: dict, gif) -> str:
     out = ["# fallcheck report", "", headline(s), ""]
     out += ["## What stands out", ""] + [f"- {t}" for t in lead_sentences(s)] + [""]
+    if checked_text(meta):
+        out += [checked_text(meta), ""]
     out += [f"> {HONESTY}", ""]
     out += ["## The worst fall", "", _worst_text(s), ""]
     out += ["![worst fall replay](worst_fall.gif)" if gif else "(no replay rendered)", ""]
@@ -273,7 +288,8 @@ def html_page(meta: dict, s: dict, gif, rows=None) -> str:
         with open(gif, "rb") as f:
             img = f'<img class="replay" alt="replay of the worst fall" src="data:image/gif;base64,{base64.b64encode(f.read()).decode()}">'
     box = "".join(f"<tr><td>{e(a)}</td><td>{e(b)}</td></tr>" for a, b in _box_rows(meta))
-    lead = "".join(f"<li>{e(t)}</li>" for t in lead_sentences(s))
+    warning = [t for t in [checked_text(meta)] if t.startswith("NOT TESTED")]     # first thing read, not a footnote
+    lead = "".join(f"<li>{e(t)}</li>" for t in warning + lead_sentences(s))
     dots = _dot_strip(rows) if rows else ""
     head = (f"Fastest fall: run {s['worst']['run']}, {s['worst']['fall_time']:.2f} s into the episode." if s["worst_is_fall"] else
             f"No run fell. Closest call: run {s['worst']['run']}, tilted {s['worst']['max_tilt_deg']:.1f} degrees at most.")
@@ -327,7 +343,7 @@ footer{{color:var(--muted);font-size:.78rem;margin-top:34px;word-break:break-wor
 </div></header>
 <main class="wrap">
 <h2>What stands out</h2><ul class="lead">{lead}</ul>
-<p class="note">{e(HONESTY)}</p>
+<p class="note">{e(checked_text(meta))} {e(HONESTY)}</p>
 <h2>The worst fall</h2><p>{e(head)}</p>{img}<div class="chips">{_chips(s)}</div>
 <div class="cmd"><code>{e(cmd)}</code><button type="button" data-copy="{e(cmd)}">Copy</button></div>
 <h2>Where it falls</h2><p class="sub" style="color:var(--muted);margin:0 0 6px">Each condition cut into 4 equal ranges, the ones that change the result most first. Each range holds few runs, so read the whisker (the 95% interval), not just the bar.</p>

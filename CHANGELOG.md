@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Before a campaign, each condition is set to two values and the simulations compared. One that changes nothing is reported as NOT TESTED and left out of the breakdown; the report otherwise says which conditions were checked.
+
 - The report names the policy and model it tested, and says push directions in words (front-left, back-right, ...) as well as degrees.
 
 - Fixed: `report.html` and `report.md` showed a wrong confidence interval (the last condition's range) since the walking-robot change. The terminal output and `runs.jsonl` were right; `fallcheck report runs.jsonl` rewrites a correct report.

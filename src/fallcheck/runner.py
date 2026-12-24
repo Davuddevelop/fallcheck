@@ -13,6 +13,7 @@ import numpy as np
 import onnxruntime
 
 from . import __version__
+from .effects import condition_effects
 from .config import Config, load_config
 from .policy import check_policy_sizes, file_hash, load_policy
 from .sampling import STREAM_POLICY, STREAM_SAMPLING, STREAM_SIM, derive_seed, sample_conditions
@@ -81,6 +82,11 @@ def check(model: str, policy: str, obs: str, runs: int = 300, out_dir: str | Non
     check_policy_sizes(pol, cfg)
     tasks = make_tasks(cfg, runs, {"sampling": seed_sampling, "sim": seed_sim, "policy": seed_policy})
     _dry_run(env, pol, cfg, tasks[0])                       # catches size problems for any policy kind
+    effects = condition_effects(env, pol, cfg, tasks[0]["seeds"]["sim"])
+    dead = [n for n, changed in effects.items() if not changed]
+    if dead:
+        print(f"warning: {', '.join(dead)} had NO EFFECT on the simulation: the runs do not test it. "
+              "Check the model and your YAML.", file=sys.stderr)
 
     workers = workers or min(os.cpu_count() or 1, runs)
     results = []
@@ -101,7 +107,8 @@ def check(model: str, policy: str, obs: str, runs: int = 300, out_dir: str | Non
             "policy": os.path.abspath(policy) if os.path.exists(policy) else policy,
             "policy_hash": file_hash(policy) if os.path.exists(policy) else None,
             "obs": os.path.abspath(obs), "runs": runs,
-            "base_seeds": {"sampling": seed_sampling, "sim": seed_sim, "policy": seed_policy}}
+            "base_seeds": {"sampling": seed_sampling, "sim": seed_sim, "policy": seed_policy},
+            "condition_effects": effects}
     result = Result(meta, results, out_dir)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
