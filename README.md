@@ -18,6 +18,8 @@ With nothing done to it, it falls after 0.90 s. That is not about robustness: so
 
 *From a working Go2 policy that we broke on purpose. What it tries, what it misses and how it was tested: [docs/why.md](docs/why.md).*
 
+If your policy file carries its training averages, `why` also names inputs that look nothing like training. One network feeding another? `fallcheck chain first.pt second.pt --at 64` checks the connection.
+
 ![A simulated Unitree Go1 is pushed from the side and falls, with the test conditions on the frame](docs/go1_worst_fall.gif)
 
 *The fastest fall in 600 simulated runs of the example Go1 policy, at half speed. The push shown is the requested one.*

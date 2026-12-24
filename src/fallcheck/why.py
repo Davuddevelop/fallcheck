@@ -19,12 +19,14 @@ import numpy as np
 import yaml
 
 from .config import load_config
+from .memory import training_memory, unlike_training
 from .policy import load_policy
 from .sampling import Conditions
 from .sim import Env
 
 SECONDS, SEEDS = 5.0, 3
 SCALES = (0.05, 0.1, 0.2, 0.25, 0.5, 1.0, 2.0)               # the values training code commonly uses
+CALM = Conditions(0.0, 0.0, 1e9, 0.0, 0.0, 0.8, 0.0)         # flat ground, no push
 NOT_TRIED = ("a history of past steps, delays, a joint-velocity or action filter, a different sensor frame, "
              "contact and friction details, two mistakes far apart in kind, and the policy itself")
 
@@ -45,7 +47,7 @@ def trial(doc: dict, model, policy, seeds: int = SEEDS) -> dict:
     steps, want = int(round(SECONDS / env.dt)), np.array((list(cfg.command) + [0, 0])[:2], dtype=float)
     up, errors, rough = [], [], []
     for seed in range(seeds):
-        obs = env.reset(Conditions(0.0, 0.0, 1e9, 0.0, 0.0, 0.8, 0.0), seed)
+        obs = env.reset(CALM, seed)
         speed, tilt, jerk, last, fell = [], [], [], None, False
         for k in range(steps):
             action = np.asarray(policy(obs), dtype=float)
@@ -186,7 +188,11 @@ def find_why(model_path: str, policy_path: str, obs: str, progress=None) -> dict
         doc = yaml.safe_load(f)
     model, policy = mujoco.MjModel.from_xml_path(model_path), load_policy(policy_path)
     as_is = trial(doc, copy.deepcopy(model), policy)
-    out = {"as_is": as_is, "tried": 0, "kinds": {}, "fixes": []}
+    out = {"as_is": as_is, "tried": 0, "kinds": {}, "fixes": [], "memory": None}
+    stored = training_memory(policy_path)
+    if stored:
+        env, cfg = _build(doc, copy.deepcopy(model))
+        out["memory"] = unlike_training(env, cfg, policy, CALM, stored)
     if as_is["walks"]:
         return out
     changes = _changes(doc, model)
@@ -210,8 +216,25 @@ def find_why(model_path: str, policy_path: str, obs: str, progress=None) -> dict
     return out
 
 
+def _memory_lines(r: dict) -> list:
+    """What the averages stored in the policy say. Nothing when the policy carries none, or nothing stands out."""
+    found = r.get("memory")
+    if not found:
+        return []
+    when = "before anything has moved" if found[0]["start"] else "in the first moments"
+    lines = ["", f"Unlike training: the policy file remembers what its inputs looked like, and {when} these do not match:"]
+    for f in found:
+        mean, std = f["training"]
+        lines.append(f"  {f['term']}: for example input {f['at']} is {f['here']:+.2f} here, and was {mean:+.2f} (spread {std:.2f}) in training")
+    return lines + ["Check its sign, scale, place in the list and meaning." if len(found) == 1 else
+                    "Check their signs, scales, places in the list and meaning."]
+
+
 def describe(r: dict, command: str = "") -> str:
     a = r["as_is"]
+    memory = _memory_lines(r)
+    if a["walks"] and memory:
+        return "\n".join(["With nothing done to it, it stays up and moves about as commanded. Even so:"] + memory)
     if a["walks"]:
         return ("With nothing done to it, it stays up and moves about as commanded, so there is nothing to undo.\n"
                 "That does not prove the wiring: some mistakes only show when the robot is pushed (docs/why.md).\n"
@@ -222,11 +245,12 @@ def describe(r: dict, command: str = "") -> str:
     if not r["fixes"]:
         lines += ["", "None of them makes it walk. Either two things are wrong at once, or it is something this cannot try:",
                   f"  {NOT_TRIED}."]
-        return "\n".join(lines)
+        return "\n".join(lines + memory)
     n = len(r["fixes"])
     lines += ["", "One change makes it walk:" if n == 1 else f"{n} different single changes make it walk, the smoothest walk first:"]
     lines += [f"  {i}. [{f['kind']}] {f['change']}" for i, f in enumerate(r["fixes"][:8], 1)]
     if n > 8:
         lines.append(f"  ... and {n - 8} more")
+    lines += memory
     lines += ["", "This is a strong hint, not proof: one change can hide another mistake. Check it against your training config."]
     return "\n".join(lines)

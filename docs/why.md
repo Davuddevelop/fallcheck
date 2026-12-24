@@ -17,6 +17,44 @@ runs it again. It lists every single change that makes it walk, the smoothest wa
 - **Robot and simulator:** motor stiffness and damping, the joints' own damping, dry friction and inertia, the physics step, the
   control rate.
 
+## What the policy remembers
+
+Many policy files carry the average and spread of every input they saw in training. When yours does, `why` compares them
+with what it builds, and names the inputs that do not match, for example:
+
+```
+Unlike training: the policy file remembers what its inputs looked like, and before anything has moved these do not match:
+  projected_gravity: for example input 5 is +1.00 here, and was -1.00 (spread 0.04) in training
+```
+
+It looks at the very start, where nothing has moved and only the wiring can be the reason (more than 4 spreads away), and
+if all is well there, at the first 0.2 s (more than 6). We broke three public policies, 11 ways each
+(`examples/memory_check.py`, in simulation):
+
+| | Go2 | G1 | Go1 |
+| --- | --- | --- | --- |
+| Named an input the mistake had touched | 6 of 11 | 5 of 11 | 6 of 11 |
+| Said nothing | 5 | 6 | 5 |
+| Named the wrong input | 0 | 0 | 0 |
+| Said something when nothing was wrong | no | no | no |
+
+We set the two limits after looking at the Go2 and part of the G1 results, so only the Go1 column is a fresh test. It does
+not notice inputs that are too small, a flipped turning rate, joints in the wrong order, or a wrong action scale. Silence is
+not a pass.
+
+### Two networks, one feeding the other
+
+If one network's output goes into another (a planner into a motion tracker), check the joint:
+
+```
+fallcheck chain planner.pt tracker.pt --at 64
+```
+
+`--at` is the input of the second network where the first one's outputs begin, counting from 0. It feeds the first network 500
+random inputs drawn from its own training averages (each input on its own, so only roughly like training) and compares
+what comes out with what the second was trained on. A big distance often means a step between them is missing, such as
+a clip, a spread and an average. No robot model is needed. Both files must carry their averages.
+
 ## What it does not try
 
 Past steps stacked in the observation, delays, filters, a sensor in another frame, contact details, joints in one order

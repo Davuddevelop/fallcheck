@@ -16,6 +16,7 @@ dependencies = [
     "numpy>=1.26",
     "pyyaml>=6.0",
     "onnxruntime>=1.17",
+    "onnx>=1.16",      # reads the training averages stored in a policy file
     "imageio>=2.30",   # writes the replay GIF
     "pillow>=10.0",    # draws the conditions onto each frame
 ]

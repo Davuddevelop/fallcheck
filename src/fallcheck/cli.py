@@ -62,6 +62,11 @@ def main(argv=None):
     w.add_argument("--policy", required=True, help=".onnx, TorchScript .pt, or module:function")
     w.add_argument("--obs", required=True, help="YAML with the observation/action layout")
 
+    n = sub.add_parser("chain", help="one network feeds another: does the first give what the second was trained on?")
+    n.add_argument("first", help="the network whose outputs are passed on (.onnx or TorchScript .pt)")
+    n.add_argument("second", help="the network that receives them")
+    n.add_argument("--at", type=int, required=True, help="the second network's input number where they go in, counting from 0")
+
     m = sub.add_parser("import", help="build obs.yaml and the model from a deploy.yaml (unitree_rl_lab, mjlab)")
     m.add_argument("deploy", help="params/deploy.yaml from the training run")
     m.add_argument("--model", required=True, help="the robot's own MuJoCo .xml, for example go2.xml")
@@ -77,7 +82,7 @@ def main(argv=None):
 
     a = p.parse_args(argv)
     try:
-        return {"run": _run, "gate": _gate, "replay": _replay, "report": _report, "compare": _compare, "inspect": _inspect, "record": _record, "import": _import, "why": _why}[a.cmd](a)
+        return {"run": _run, "gate": _gate, "replay": _replay, "report": _report, "compare": _compare, "inspect": _inspect, "record": _record, "import": _import, "why": _why, "chain": _chain}[a.cmd](a)
     except (ValueError, FileNotFoundError, ImportError) as e:   # friendly one-line errors for config mistakes
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -92,6 +97,13 @@ def _why(a) -> int:
         print("\r" + " " * 40 + "\r", end="", file=sys.stderr)
     print(describe(r))
     return 0 if r["as_is"]["walks"] else 1
+
+
+def _chain(a) -> int:
+    from .memory import chain, describe_chain
+    r = chain(a.first, a.second, a.at)
+    print(describe_chain(r))
+    return 0 if r["fits"] else 1
 
 
 def _import(a) -> int:
