@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `compare` refuses runs given a different command, and warns when the robot model, robot settings or MuJoCo version differ.
 - **Delays.** `delay: {observation_steps: 1, action_steps: 1}` delays what the policy sees and what the motors get, in whole control steps; `why` tries it.
 - `fallcheck import policy.onnx --model robot.xml` reads the joint order, stance, gains and action scale that mjlab writes inside the file, and prints what the file does not say.
 - **Observation history.** A term can carry its last steps (`history: {steps: 5}`), oldest or newest first, term by term or frame by frame. `import` reads it from `deploy.yaml`.

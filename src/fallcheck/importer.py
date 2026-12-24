@@ -179,6 +179,10 @@ def read_onnx(path: str, rate_hz: float | None = None, gait_period: float | None
         return [p.split(";") for p in parts]
 
     notes = ["The file rounds every number to 3 decimals.",
+             "The policy's outputs are taken to be in the order of the file's joint_names. If training listed the action joints "
+             "in its own order (preserve_order), put action.joints in that order.",
+             "The file does not say whether training delayed observations or actions: none are. Add delay: to obs.yaml if it did.",
+             "The file does not say whether actions were clipped: they are not clipped here.",
              "The file does not say the action offset: taken to be the default stance (mjlab's use_default_offset).",
              "The file does not say the motors' torque limits or armature: the ones in the model you gave are used."]
     scales, history = per_term("observation_terms_scale"), per_term("observation_terms_history_length")

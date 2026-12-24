@@ -24,7 +24,17 @@ def compare(path_a: str, path_b: str) -> dict:
         told = "; ".join(f"{k}: {cfg_a.get(k)} against {cfg_b.get(k)}" for k in differ)
         raise ValueError(f"The two files were run with different {', '.join(differ)} settings, so their falls cannot be compared "
                          f"({told}). Use the same settings in both obs.yaml files and run again.")
+    commands = [next((t.get("value") for t in c.get("observation", []) if t.get("term") == "command"), None) for c in (cfg_a, cfg_b)]
+    if None not in commands and commands[0] != commands[1]:
+        raise ValueError(f"The two files were run with different commands ({commands[0]} against {commands[1]}), which is a different "
+                         "task. Use the same command in both obs.yaml files and run again.")
     warnings = []
+    if cfg_a.get("robot") != cfg_b.get("robot"):
+        warnings.append(f"the robot settings differ ({cfg_a.get('robot')} against {cfg_b.get('robot')}).")
+    for key, what in (("model_hash", "the robot model file is not the same in both runs, so the difference includes what changed in it"),
+                      ("mujoco", "the two runs used different MuJoCo versions")):
+        if meta_a.get(key) != meta_b.get(key):
+            warnings.append(f"{what} ({meta_a.get(key)} against {meta_b.get(key)}).")
     if cfg_a.get("control") != cfg_b.get("control"):          # a policy may really run at another rate: say it, loudly
         warnings.append(f"the control settings differ ({cfg_a.get('control')} against {cfg_b.get('control')}). Unless each policy "
                         "was trained at its own rate, this comparison is not fair.")
