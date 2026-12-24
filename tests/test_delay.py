@@ -1,11 +1,12 @@
 # A fixed delay on the sensor readings and on the actions, in whole control steps.
+import os
 import mujoco
 import numpy as np
 import pytest
 import yaml
 
 import fallcheck.why as why
-from conftest import MODEL, OBS, conditions
+from conftest import MODEL, OBS, ROOT, conditions
 from fallcheck.compare import compare
 from fallcheck.config import load_config
 from fallcheck.replay import replay_case
@@ -100,7 +101,7 @@ def test_a_wrong_delay_is_refused(tmp_path, delay, says):
 
 
 def test_delayed_runs_replay_bit_for_bit_and_compare_says_so(tmp_path):
-    policy = f"{MODEL.rsplit('/', 1)[0]}/policy.onnx"
+    policy = os.path.join(ROOT, "examples", "policy.onnx")
     late = layout(tmp_path, {"observation_steps": 1, "action_steps": 1}, history=1)
     for obs, out in ((OBS, "now"), (late, "late")):
         res = check(MODEL, policy, obs, runs=3, out_dir=str(tmp_path / out), workers=1, render=False, progress=False)
