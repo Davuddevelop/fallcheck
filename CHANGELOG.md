@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `gate` is an error (exit 2), not a pass, when more than 2% of either version's runs blow up the simulator.
+- When no condition made only one of two policies fall, `gate` and `compare` say so and give a rule-of-three bound, not "0.0 to 0.0".
+- MuJoCo's blow-up warnings no longer flood the terminal or write `MUJOCO_LOG.TXT`; a blown-up probe no longer says a condition had "NO EFFECT".
+- Plain errors for a NaN first network in `chain`, a broken `obs.yaml` in `why`, and bad input to `import` from `.onnx`.
 - `compare` refuses runs given a different command, and warns when the robot model, robot settings or MuJoCo version differ.
 - **Delays.** `delay: {observation_steps: 1, action_steps: 1}` delays what the policy sees and what the motors get, in whole control steps; `why` tries it.
 - `fallcheck import policy.onnx --model robot.xml` reads the joint order, stance, gains and action scale that mjlab writes inside the file, and prints what the file does not say.

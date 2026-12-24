@@ -5,6 +5,8 @@ on the same random conditions, and turns red if the new one falls more. The
 result is on the check's page: a table, where they differ, and the full report
 as a download.
 
+If more than 2% of either version's runs blow up the simulator (NaN or huge values), the check is an **error** (exit code 2), not a pass.
+
 ## Set it up
 
 You need a MuJoCo model, a policy file and an `obs.yaml` that already work with

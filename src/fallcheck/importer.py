@@ -135,16 +135,36 @@ MJLAB_TERMS = {"base_lin_vel": "base_lin_vel", "base_ang_vel": "base_ang_vel", "
 MJLAB_KEYS = ("joint_names", "joint_stiffness", "joint_damping", "default_joint_pos", "observation_names", "action_scale")
 
 
-def _numbers(text: str) -> list:
+def _floats(key: str, parts: list, infinite: bool = False) -> list:
+    try:
+        values = [float(v) for v in parts]
+    except ValueError:
+        values = [float("nan")]
+    if np.isnan(values).any() or (not infinite and np.isinf(values).any()):
+        raise ValueError(f"{key} in the .onnx file should hold numbers, but reads {';'.join(parts)[:60]!r}.")
+    return values
+
+
+def _numbers(key: str, text: str) -> list:
     """mjlab writes lists as `1.000,2.000`, and a list inside a list as `1.000;2.000`: one entry per comma."""
-    return [[float(v) for v in part.split(";")] for part in text.split(",")]
+    return [_floats(key, part.split(";")) for part in text.split(",")]
 
 
 def read_onnx(path: str, rate_hz: float | None = None, gait_period: float | None = None) -> dict:
     """The setup mjlab stores inside an exported .onnx (mjlab: rl/exporter_utils.py). Its lists are in the order of
     `joint_names`, which is the order of the policy's outputs. Whatever the file does not say is put in `notes`."""
     import onnxruntime as ort
-    meta = ort.InferenceSession(path, providers=["CPUExecutionProvider"]).get_modelmeta().custom_metadata_map
+    if rate_hz is not None and not rate_hz > 0:
+        raise ValueError(f"--rate is control steps per second and must be more than 0, got {rate_hz:g}.")
+    if gait_period is not None and not gait_period > 0:
+        raise ValueError(f"--gait-period is seconds per step cycle and must be more than 0, got {gait_period:g}.")
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"Policy file not found: {path}")
+    try:
+        meta = ort.InferenceSession(path, providers=["CPUExecutionProvider"]).get_modelmeta().custom_metadata_map
+    except Exception as e:
+        first = (str(e).strip().splitlines() or [type(e).__name__])[0]
+        raise ValueError(f"{path} could not be loaded as an ONNX policy (empty, cut off or not ONNX?): {first}") from e
     missing = [k for k in MJLAB_KEYS if k not in meta]
     if missing:
         raise ValueError(f"{path} does not carry the setup it was trained with (missing: {', '.join(missing)}). mjlab writes it "
@@ -152,7 +172,7 @@ def read_onnx(path: str, rate_hz: float | None = None, gait_period: float | None
     joints = meta["joint_names"].split(",")
 
     def per_joint(key: str, single: bool = False) -> list:
-        values = [v for entry in _numbers(meta[key]) for v in entry]
+        values = [v for entry in _numbers(key, meta[key]) for v in entry]
         if len(values) != len(joints) and not (single and len(values) == 1):
             raise ValueError(f"{key} has {len(values)} numbers for {len(joints)} joints in joint_names, so which joint each "
                              "belongs to is unknown (a policy that drives only some joints is not supported).")
@@ -192,11 +212,11 @@ def read_onnx(path: str, rate_hz: float | None = None, gait_period: float | None
         notes.append("The file does not say whether past steps are stacked: none are. If your policy takes a history, add history: to obs.yaml.")
     terms, steps = [], []
     for i, name in enumerate(names):
-        value = _one([float(v) for v in scales[i]], f"The scale of '{name}'") if scales else 1.0
+        value = _one(_floats("observation_terms_scale", scales[i]), f"The scale of '{name}'") if scales else 1.0
         terms.append((MJLAB_TERMS[name], value))
-        steps.append(max(1, int(float(history[i][0]))) if history else 1)      # mjlab writes 0 for "newest only"
+        steps.append(max(1, int(_floats("observation_terms_history_length", history[i])[0])) if history else 1)      # mjlab writes 0 for "newest only"
     for name, clip in zip(names, per_term("observation_terms_clip") or []):
-        if min(abs(float(v)) for v in clip) < 100:
+        if clip != [""] and min(abs(v) for v in _floats("observation_terms_clip", clip, infinite=True)) < 100:
             notes.append(f"'{name}' is clipped in training; fallcheck does not clip.")
     if "phase" in names and not gait_period:
         raise ValueError("The policy reads a walking clock ('phase') and the file does not say its period. Give it from your "
@@ -325,6 +345,8 @@ def _imu_site(model: str, base: str) -> str:
 
 
 def _write(spec: dict, source: str, model: str, out_dir: str, command, timestep: float) -> dict:
+    if not timestep > 0:
+        raise ValueError(f"--timestep is the physics step in seconds and must be more than 0, got {timestep:g}.")
     if os.path.exists(out_dir) and not os.path.isdir(out_dir):
         raise ValueError(f"--out {out_dir} is a file; choose a folder name.")
     os.makedirs(out_dir, exist_ok=True)

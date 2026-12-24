@@ -96,6 +96,10 @@ def format_by_condition(rows: list) -> str:
         if r["falls_a"] + r["falls_b"] == 0:       # no information: a bootstrap here would show a fake "certain" interval
             lines.append(f"{r['condition']:<20}{r['lo']:>6.2f} to {r['hi']:<6.2f}{r['n']:>5}{0:>5}{0:>5}   no falls in either policy")
             continue
+        if r["diff_lo"] == r["diff_hi"] == 0 and r["diff"] == 0:     # no run where only one fell: see above
+            lines.append(f"{r['condition']:<20}{r['lo']:>6.2f} to {r['hi']:<6.2f}{r['n']:>5}{r['falls_a']:>5}{r['falls_b']:>5}   "
+                         "no run where only one fell")
+            continue
         lines.append(f"{r['condition']:<20}{r['lo']:>6.2f} to {r['hi']:<6.2f}{r['n']:>5}{r['falls_a']:>5}{r['falls_b']:>5}   "
                      f"{100 * r['diff']:+6.1f}{'*' if r['excludes_zero'] else ' ':<5} {100 * r['diff_lo']:+.1f} to {100 * r['diff_hi']:+.1f}")
     lines.append(f"{len(rows)} bins were compared, so about {0.05 * len(rows):.1f} would look different by chance alone even if the two "
@@ -121,6 +125,13 @@ def _short(a: str, b: str) -> tuple:
     return x, y
 
 
+def no_discordant(n: int) -> str:
+    """When no condition separated the two, a bootstrap says "0.0 to 0.0", which claims far too much. Rule of three instead."""
+    return (f"In none of the {n} conditions did only one of the two fall, so these runs show no difference. That is not proof that "
+            f"they are equal: conditions where only one of them falls could still be up to about {min(100.0, 300 / n):.1f}% of the test "
+            "box (rule of three, 95%).")
+
+
 def format_comparison(c: dict, names: tuple | None = None) -> str:
     n, d = c["n"], c["diff"]
     pa, pb = _short(c["policy_a"], c["policy_b"])
@@ -129,13 +140,17 @@ def format_comparison(c: dict, names: tuple | None = None) -> str:
     lines = [f"A: {pa}", f"B: {pb}", "",
              f"A fell in {c['falls_a']}/{n} runs = {_pct(c['falls_a'] / n)}  (95% Wilson interval {_pct(c['ci_a'][0])} to {_pct(c['ci_a'][1])})",
              f"B fell in {c['falls_b']}/{n} runs = {_pct(c['falls_b'] / n)}  (95% Wilson interval {_pct(c['ci_b'][0])} to {_pct(c['ci_b'][1])})", "",
-             f"On the same {n} conditions:  fell under both: {c['both']}   only A: {c['only_a']}   only B: {c['only_b']}   neither: {c['neither']}", "",
-             f"Difference (A minus B): {100 * d:+.1f} percentage points, 95% paired-bootstrap interval "
-             f"{100 * c['diff_lo']:+.1f} to {100 * c['diff_hi']:+.1f}"]
-    if c["diff_lo"] > 0 or c["diff_hi"] < 0:
-        lines.append(f"The interval does not include zero: in this box, {'A' if d > 0 else 'B'} fell more often.")
+             f"On the same {n} conditions:  fell under both: {c['both']}   only A: {c['only_a']}   only B: {c['only_b']}   neither: {c['neither']}", ""]
+    if not c["only_a"] + c["only_b"]:
+        lines.append("Difference (A minus B): +0.0 percentage points: these runs cannot tell the two policies apart.")
+        lines.append(no_discordant(n))
     else:
-        lines.append("The interval includes zero: these runs cannot tell the two policies apart.")
+        lines.append(f"Difference (A minus B): {100 * d:+.1f} percentage points, 95% paired-bootstrap interval "
+                     f"{100 * c['diff_lo']:+.1f} to {100 * c['diff_hi']:+.1f}")
+        if c["diff_lo"] > 0 or c["diff_hi"] < 0:
+            lines.append(f"The interval does not include zero: in this box, {'A' if d > 0 else 'B'} fell more often.")
+        else:
+            lines.append("The interval includes zero: these runs cannot tell the two policies apart.")
     if c["sim_seeds_differ"]:
         lines.append("Note: the simulator/policy seeds differ between the two files; the conditions are still identical.")
     lines += [f"WARNING: {w}" for w in c.get("warnings", [])]

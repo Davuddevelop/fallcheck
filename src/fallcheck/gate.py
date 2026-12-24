@@ -6,12 +6,13 @@ import os
 import subprocess
 import tempfile
 
-from .compare import by_condition, compare
+from .compare import by_condition, compare, no_discordant
 from .policy import file_hash, is_code
 from .report import LABELS
 from .runner import check
 
 ALPHA = 0.05      # how often two equally good policies may look different by luck: 1 in 20, so "worse" at most 1 in 40
+MAX_BLOWN = 0.02  # a version with more than this share of runs blown up was not tested: the gate says "error", not "passed"
 
 
 def sign_test(only_new: int, only_old: int) -> float:
@@ -84,6 +85,9 @@ def gate(model: str, policy: str, obs: str, baseline: str | None = None, baselin
             baseline = from_git(baseline_ref, policy, tmp)
         new = check(model, policy, obs, runs=runs, out_dir=new_dir, workers=workers, render=render, progress=progress)
         res = {"runs": new.n, "falls_new": new.falls, "new_dir": new_dir, "blew_new": sum(r["blew_up"] for r in new.runs)}
+        broken = res["blew_new"] > MAX_BLOWN * new.n
+        if broken and (baseline is None or (os.path.exists(policy) and os.path.exists(baseline) and file_hash(policy) == file_hash(baseline))):
+            return {**res, "verdict": "error"}
         if baseline is None:
             return {**res, "verdict": "nothing to compare"}
         if os.path.exists(policy) and os.path.exists(baseline) and file_hash(policy) == file_hash(baseline):
@@ -93,12 +97,15 @@ def gate(model: str, policy: str, obs: str, baseline: str | None = None, baselin
         except ValueError as e:
             raise ValueError(f"The earlier version does not run with today's {os.path.basename(obs)}, so the two cannot be "
                              f"compared. If you changed what the policy sees, compare them by hand. The reason: {e}") from e
+    blew_old = sum(r["blew_up"] for r in old.runs)
+    if broken or blew_old > MAX_BLOWN * old.n:
+        return {**res, "blew_old": blew_old, "verdict": "error"}
     a, b = os.path.join(new_dir, "runs.jsonl"), os.path.join(old_dir, "runs.jsonl")
     c = compare(a, b)
     dead = [n for n, changed in new.meta.get("condition_effects", {}).items() if not changed]
     from .compare_page import write_compare_page               # imported here: the page uses this module
     page = write_compare_page(a, b, os.path.join(out_dir, "compare.html"), render=render, names=("new", "old"))
-    return {**res, "blew_old": sum(r["blew_up"] for r in old.runs), "page": page, "not_tested": dead, "falls_old": old.falls, "verdict": decide(c), "comparison": c, "p": sign_test(c["only_a"], c["only_b"]),
+    return {**res, "blew_old": blew_old, "page": page, "not_tested": dead, "falls_old": old.falls, "verdict": decide(c), "comparison": c, "p": sign_test(c["only_a"], c["only_b"]),
             "places": [r for r in by_condition(a, b) if sign_test(*_only(a, b, r)) < ALPHA]}
 
 
@@ -123,6 +130,10 @@ def summary(r: dict) -> str:
     tail = ("\n\n<sub>Measured in simulation, inside the test box in your obs.yaml. Fewer falls here does not show that a robot is "
             "safe. Made by [fallcheck](https://github.com/Davuddevelop/fallcheck).</sub>\n")
     blown = [f"{r[key]} of the {who} runs" for key, who in (("blew_new", "new policy's"), ("blew_old", "last version's")) if r.get(key)]
+    if v == "error":
+        return (f"## fallcheck: could not check, the simulator blew up\n\nNaN or huge values in {' and '.join(blown)}, out of {n} each. "
+                f"More than {100 * MAX_BLOWN:g}% of a version's runs blowing up means the simulation, not the policy, was measured, so there "
+                "is no verdict. Check the model, its motor gains and the physics step, then run again." + tail)
     if blown:
         tail = (f"\n\n**The simulator blew up** (NaN or huge values) in {' and '.join(blown)}. These are counted as falls; "
                 "check the model, its motor gains and the physics step before trusting the comparison.") + tail
@@ -137,7 +148,9 @@ def summary(r: dict) -> str:
            f"| **new** | {c['falls_a']} of {n} | {_pct(c['falls_a'], n)} |", f"| last version | {c['falls_b']} of {n} | {_pct(c['falls_b'], n)} |", "",
            f"Both met the same {n} conditions. In {c['only_a'] + c['only_b']} of them only one fell: the new one {c['only_a']} times, the last "
            f"version {c['only_b']}. " + (f"If they were equally good, luck would give a split this uneven {_often(r['p'])}." if c["only_a"] + c["only_b"] else "")]
-    if v == "no difference found":
+    if not c["only_a"] + c["only_b"]:
+        out.append(f"\n{no_discordant(n)}")
+    elif v == "no difference found":
         out.append(f"\nThat is not proof that they are equal: a change of up to about {max(0.0, 100 * c['diff_hi']):.1f} points for the worse would "
                    "fit these runs too. More runs would narrow it.")
     if r.get("not_tested"):

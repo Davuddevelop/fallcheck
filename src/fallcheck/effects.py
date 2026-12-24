@@ -16,11 +16,14 @@ from .sampling import Conditions
 PUSH_SHAPE = ("push_yaw_deg", "push_time")          # these only mean something if there is a push
 
 
-def _trace(env, policy, conditions: dict, seed: int, until_s: float) -> np.ndarray:
+def _trace(env, policy, conditions: dict, seed: int, until_s: float) -> np.ndarray | None:
+    """The states of a short run, or None if the simulation blew up: then nothing can be told from them."""
     obs = env.reset(Conditions(**conditions), seed)
     out = []
     for _ in range(min(env.n_steps, int(round(until_s / env.dt)))):
         obs = env.step(policy(obs))
+        if env.blew_up():
+            return None
         out.append(np.concatenate([env.data.qpos, env.data.qvel]))
     return np.array(out)
 
@@ -52,5 +55,7 @@ def condition_effects(env, policy, cfg: Config, seed: int = 0) -> dict:
             here["push_impulse"] = box["push_impulse"][1]
         last_push = max(values) if name == "push_time" else here["push_time"]
         a, b = (_trace(env, policy, {**here, name: v}, seed, last_push + 1.0) for v in values)
+        if a is None or b is None:                     # blown up: the runs will say so; "no effect" would be a wrong cause
+            continue
         found[name] = not (a.shape == b.shape and np.array_equal(a, b, equal_nan=True))
     return found

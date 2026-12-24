@@ -113,13 +113,14 @@ def unlike_training(env, cfg, policy, conditions, memory) -> list:
 # ---------- two networks, one feeding the other ----------
 def chain(first: str, second: str, at: int, samples: int = 500) -> dict:
     """Do the outputs of `first` look like what `second` was trained to receive at input number `at`?"""
-    from .policy import load_policy
+    from .policy import check_finite, load_policy
     a, b = training_memory(first), training_memory(second)
     for path, m in ((first, a), (second, b)):
         if m is None:
             raise ValueError(f"{path} does not carry the averages it was trained on, so there is nothing to compare")
     policy, rng = load_policy(first), np.random.default_rng(0)
     out = np.array([np.ravel(policy(x)) for x in rng.normal(a[0], a[1], (samples, a[0].size)).astype(np.float32)], dtype=float)
+    check_finite(out, f" from {first} for inputs like its training ones")
     n = out.shape[1]
     if at < 0 or at + n > b[0].size:
         raise ValueError(f"{first} gives {n} numbers, which do not fit at input {at} of {second} (it has {b[0].size} inputs)")

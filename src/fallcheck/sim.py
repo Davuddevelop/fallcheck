@@ -24,6 +24,10 @@ BLOWN = (mujoco.mjtWarning.mjWARN_BADQPOS, mujoco.mjtWarning.mjWARN_BADQVEL, muj
          mujoco.mjtWarning.mjWARN_BADCTRL)
 
 
+def _quiet(message: str) -> None:
+    pass
+
+
 @dataclass
 class RunResult:
     fell: bool
@@ -41,6 +45,10 @@ class Env:
 
     def __init__(self, model_path: str, cfg: Config):
         self.cfg = cfg
+        # Without this MuJoCo prints every blow-up and writes MUJOCO_LOG.TXT where the user stands. The warnings are still
+        # counted in data.warning, which blew_up() reads. A handler the caller installed is left alone.
+        if mujoco.get_mju_user_warning() is None:
+            mujoco.set_mju_user_warning(_quiet)
         m = self.model = model_path if isinstance(model_path, mujoco.MjModel) else mujoco.MjModel.from_xml_path(model_path)
         self.data = mujoco.MjData(m)
         self._find_ids()

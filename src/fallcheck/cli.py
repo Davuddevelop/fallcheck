@@ -203,7 +203,7 @@ def _gate(a) -> int:
     print(f"Open the report:   {os.path.join(r['new_dir'], 'report.html')}")
     if r.get("page"):
         print(f"New against old:   {r['page']}")
-    return 1 if r["verdict"] == "worse" else 0
+    return 2 if r["verdict"] == "error" else 1 if r["verdict"] == "worse" else 0
 
 
 def _replay(a) -> int:

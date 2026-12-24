@@ -18,7 +18,7 @@ import mujoco
 import numpy as np
 import yaml
 
-from .config import load_config
+from .config import load_config, read_yaml
 from .memory import training_memory, unlike_training
 from .policy import check_policy_sizes, dry_run, load_policy
 from .sampling import Conditions
@@ -215,8 +215,8 @@ def _changes(doc: dict, model) -> list:
 
 # ---------- the search ----------
 def find_why(model_path: str, policy_path: str, obs: str, progress=None) -> dict:
-    with open(obs, encoding="utf-8") as f:
-        doc = yaml.safe_load(f)
+    load_config(obs, allow_unconfirmed=True)             # mistakes are reported against the user's file, not a temporary copy
+    doc = read_yaml(obs)
     model, policy = mujoco.MjModel.from_xml_path(model_path), load_policy(policy_path)
     env, cfg = _build(doc, copy.deepcopy(model))           # a layout that does not fit the policy is said so, as `run` does
     check_policy_sizes(policy, cfg)
