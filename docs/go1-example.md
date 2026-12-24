@@ -2,7 +2,7 @@
 
 The same tool runs on the Unitree Go1 model from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie) (Google DeepMind).
 The model files are **not copied into this repository**. `examples/go1/setup.sh` clones Menagerie at a fixed commit into a git-ignored folder
-(that script is the only place in this project that uses the network; fallcheck itself makes no network calls):
+(only the example scripts use the network; fallcheck itself makes no network calls):
 
 ```
 bash examples/go1/setup.sh        # fetch the model

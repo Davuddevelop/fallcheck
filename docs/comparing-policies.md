@@ -25,7 +25,7 @@ This compares the policies inside the declared box, in simulation. It says nothi
 ```
 
 Add `--by-condition` to see where one policy beats the other, in each of 4 equal bins of each condition (paired, with an interval per bin).
-Real output for the same two Go1 policies, first rows:
+Real output for the Go1 policy (A) against doing nothing (B), from the two runs of `python examples/go1/run.py`, some of the rows:
 
 ```
 condition           range            runs    A    B   A-B points  95% interval

@@ -36,7 +36,7 @@ class TorchPolicy:
         try:
             import torch
         except ImportError as e:
-            raise ImportError("TorchScript policies need PyTorch: pip install 'fallcheck[torch]'") from e
+            raise ImportError("TorchScript policies need PyTorch: pip install -e '.[torch]' from the fallcheck folder") from e
         if not hasattr(torch.jit, "load"):
             raise ImportError(f"This PyTorch ({torch.__version__}) has no torch.jit.load, so TorchScript files cannot be "
                               "loaded. Export the policy to ONNX instead (see examples/export_policy.py).")

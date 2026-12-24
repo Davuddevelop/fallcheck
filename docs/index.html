@@ -31,7 +31,7 @@ main{position:relative;z-index:2;pointer-events:none}main a,main button,main pre
 section{height:calc(var(--len)*1vh);height:calc(var(--len)*1svh)}
 .pin{position:sticky;top:0;height:100vh;height:100svh;display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start;padding:clamp(96px,15vh,150px) var(--gut) 40px}
 .pin>*{max-width:30em}
-h1,h2{font-family:var(--display);font-weight:700;line-height:1;margin:0 0 .4em;text-wrap:balance}
+h1,h2{font-family:var(--display);font-weight:700;line-height:1;font-variant-ligatures:none;margin:0 0 .4em;text-wrap:balance}
 h1{font-size:clamp(46px,7.2vw,116px);max-width:9.5em!important}h2{font-size:clamp(38px,5vw,78px);max-width:11em!important}
 .pin p{margin:0 0 1em;text-wrap:pretty;background:var(--ink);padding:12px 16px}h1,h2{text-shadow:0 0 22px #0b0714aa}
 .o{color:var(--fall)}.fine{font-size:15px;color:var(--dim)}
@@ -39,13 +39,15 @@ h1{font-size:clamp(46px,7.2vw,116px);max-width:9.5em!important}h2{font-size:clam
 .btn:hover{background:var(--fall)}.btn:active{transform:translateY(2px)}
 .count{font:700 clamp(84px,14vw,230px)/.85 var(--display);color:var(--fall);margin:0!important;padding:.1em .16em .06em!important;font-variant-numeric:tabular-nums;max-width:none!important}
 .end{background:var(--ink);pointer-events:auto;border-top:1px solid var(--line);padding:clamp(56px,10vh,110px) var(--gut);height:auto;min-height:100svh}
+.end h3{font:500 16px var(--mono);margin:26px 0 10px}.end h3.first{margin-top:0}code{font:400 .92em var(--mono)}
 .end .cols{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:clamp(28px,6vw,96px);align-items:start}
 .cmd{position:relative;background:var(--panel);border:1px solid var(--line);margin:0 0 18px}
 pre{margin:0;padding:20px;overflow-x:auto;font:400 15px/1.75 var(--mono)}
 .cmd button{font:500 14px var(--mono);background:none;border:0;border-top:1px solid var(--line);color:var(--text);width:100%;padding:12px 20px;text-align:left;cursor:pointer}.cmd button:hover{background:var(--text);color:var(--ink)}
 .end ul{margin:0;padding:0;list-style:none}.end li{padding:14px 0;border-top:1px solid var(--line)}.end li:last-child{border-bottom:1px solid var(--line)}
 footer{position:relative;z-index:2;background:var(--ink);padding:0 var(--gut) calc(40px + env(safe-area-inset-bottom,0px));font-size:15px;color:var(--dim)}footer p{margin:0 0 .5em;max-width:62em}
-@media(max-width:760px){.end .cols{grid-template-columns:minmax(0,1fr)}#labels div{font-size:11px;padding:4px 5px}#labels b{font-size:14px}}
+@media(max-width:900px){.end .cols{grid-template-columns:minmax(0,1fr)}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;padding:16px}}
+@media(max-width:760px){#labels div{font-size:11px;padding:4px 5px}#labels b{font-size:14px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
@@ -75,22 +77,36 @@ footer{position:relative;z-index:2;background:var(--ink);padding:0 var(--gut) ca
   <p>The hardest quarter of the range did <span data-v="hot">38</span> of the <span data-v="falls">43</span>. That's where to train next.</p>
 </div></section>
 <section class="end" id="run">
-  <h2>Run it yourself.</h2>
+  <h2>Start from the file you have.</h2>
   <div class="cols"><div>
+    <p>Get it, and try the small example robot (300 runs and a report):</p>
     <div class="cmd"><pre id="cmd">git clone https://github.com/Davuddevelop/fallcheck
 cd fallcheck
 uv venv --python 3.11
 uv pip install -e .
 uv run python examples/quickstart.py</pre><button type="button" id="copy">Copy the commands</button></div>
-    <p class="fine">Needs git and <a href="https://docs.astral.sh/uv/">uv</a>. The quickstart runs a small example robot 300 times and opens the report. The robots above are <code>examples/go1/run.py</code>. A Go2 with a load on its back, an older policy against a newer one: <code>uv run python examples/go2/run.py</code>.</p>
-  </div>
+    <p class="fine">Needs git and <a href="https://docs.astral.sh/uv/">uv</a>. Then, with your own files:</p>
+    <h3>1. A <code>deploy.yaml</code> from training</h3>
+    <div class="cmd"><pre>uv run fallcheck import deploy.yaml \
+  --model go2.xml --policy policy.onnx</pre></div>
+    <h3>2. An <code>.onnx</code> exported by mjlab</h3>
+    <div class="cmd"><pre>uv run fallcheck import policy.onnx \
+  --model g1.xml</pre></div>
+    <h3>3. A MuJoCo model and <code>obs.yaml</code></h3>
+    <div class="cmd"><pre>uv run fallcheck why --model model.xml \
+  --policy policy.onnx --obs obs.yaml</pre></div>
+    <p class="fine">The first two write the <code>obs.yaml</code> and print what to run next. <code>why</code> looks for the wiring mistake; <code>run</code>, with the same three files, counts the falls. No <code>obs.yaml</code>? <code>fallcheck inspect</code> starts one.</p>
+  </div><div>
+  <h3 class="first">What it can't do</h3>
   <ul>
-    <li>Falls with nothing done to it? <code>fallcheck why</code> undoes the usual wiring mistakes one at a time.</li>
-    <li>Works with any MuJoCo model and an ONNX, TorchScript or Python policy.</li>
-    <li>Any run can be replayed exactly from its file.</li>
-    <li>It's a simulation. A low fall rate here doesn't prove a real robot is safe.</li>
-    <li>Didn't work? <a href="https://github.com/Davuddevelop/fallcheck/issues">Tell me where you got stuck.</a></li>
-  </ul></div>
+    <li>Motion-tracking or dance policies: <code>import</code> refuses them.</li>
+    <li>Policies that read height scans or cameras.</li>
+    <li>Recurrent (LSTM, GRU) policies: their memory is never reset, so don't trust a result.</li>
+    <li>Torque or velocity actions, fixed-base robots, stairs or rough ground.</li>
+    <li>Prove a robot is safe, or find rare failures. It's a simulation.</li>
+  </ul>
+  <p class="fine"><a href="https://github.com/Davuddevelop/fallcheck#readme">Read the README</a> &nbsp;·&nbsp; <a href="https://github.com/Davuddevelop/fallcheck/issues">Tell me where you got stuck</a></p>
+  </div></div>
 </section>
 </main>
 <footer><p>Go1 example: 600 runs of a policy trained in the same range of conditions, MuJoCo <span data-v="mujoco">4.2.0</span>, pushes from 0 to 20 N·s as requested. Drawn on level ground; the real runs had slopes.</p>

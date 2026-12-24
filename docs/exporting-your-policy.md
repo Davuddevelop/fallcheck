@@ -29,7 +29,7 @@ torch.onnx.export(model, example, "policy.onnx",
 
 Put the normalisation inside `model.forward` (the example does) so it travels with the file.
 The example's network is **untrained**; it only demonstrates the steps. Run it with
-`python examples/export_policy.py` (needs `pip install "fallcheck[torch]" onnx`).
+`python examples/export_policy.py` (needs `pip install -e ".[torch]"` in the cloned folder).
 
 **Prefer ONNX to TorchScript.** On PyTorch 2.16.0, the version this was tested with, `torch.jit.trace` and
 `torch.jit.load` were not available at all, while ONNX export and onnxruntime worked. fallcheck still accepts
