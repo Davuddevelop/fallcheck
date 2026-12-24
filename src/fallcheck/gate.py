@@ -96,7 +96,9 @@ def gate(model: str, policy: str, obs: str, baseline: str | None = None, baselin
     a, b = os.path.join(new_dir, "runs.jsonl"), os.path.join(old_dir, "runs.jsonl")
     c = compare(a, b)
     dead = [n for n, changed in new.meta.get("condition_effects", {}).items() if not changed]
-    return {**res, "not_tested": dead, "falls_old": old.falls, "verdict": decide(c), "comparison": c, "p": sign_test(c["only_a"], c["only_b"]),
+    from .compare_page import write_compare_page               # imported here: the page uses this module
+    page = write_compare_page(a, b, os.path.join(out_dir, "compare.html"), render=render, names=("new", "old"))
+    return {**res, "page": page, "not_tested": dead, "falls_old": old.falls, "verdict": decide(c), "comparison": c, "p": sign_test(c["only_a"], c["only_b"]),
             "places": [r for r in by_condition(a, b) if sign_test(*_only(a, b, r)) < ALPHA]}
 
 

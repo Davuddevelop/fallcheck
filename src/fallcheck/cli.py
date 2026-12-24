@@ -53,6 +53,9 @@ def main(argv=None):
     c.add_argument("runs_a"); c.add_argument("runs_b")
     c.add_argument("--out", help="also write the comparison to this text file")
     c.add_argument("--by-condition", action="store_true", help="also compare inside each bin of each condition")
+    c.add_argument("--html", help="also write a page to send someone: by push direction, with replays")
+    c.add_argument("--no-render", action="store_true", help="with --html: skip the replays")
+    c.add_argument("--names", nargs=2, default=("A", "B"), metavar=("FIRST", "SECOND"), help="with --html: what to call them, e.g. new old")
 
     k = sub.add_parser("record", help="check a runs.jsonl against the record format; --share writes a copy safe to send")
     k.add_argument("runs_file")
@@ -114,6 +117,8 @@ def _gate(a) -> int:
     print("\n" + text.split("\n\n<sub>")[0].replace("**", "").replace("## ", ""))
     print("\nThis compares the versions inside the declared box, in simulation. It does not show that a robot is safe.")
     print(f"Open the report:   {os.path.join(r['new_dir'], 'report.html')}")
+    if r.get("page"):
+        print(f"New against old:   {r['page']}")
     return 1 if r["verdict"] == "worse" else 0
 
 
@@ -136,6 +141,9 @@ def _compare(a) -> int:
     if a.out:
         with open(a.out, "w") as f:
             f.write(text + "\n")
+    if a.html:
+        from .compare_page import write_compare_page
+        print(f"\nPage: {write_compare_page(a.runs_a, a.runs_b, a.html, render=not a.no_render, names=tuple(a.names))}")
     return 0
 
 

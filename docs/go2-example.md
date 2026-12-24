@@ -16,6 +16,8 @@ versions:
 
 The author of the policies has not endorsed this example.
 
+The last step writes `fallcheck_out/go2_compare.html`: both versions by push direction, with replays.
+
 ## What differs between the two versions
 
 Their inputs are the same 45 numbers in the same order, but the scales, default stance, action scale and motor

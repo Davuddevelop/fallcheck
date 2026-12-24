@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `compare --html` writes one page to send: both policies by push direction, and the replay of a push only one survived. `gate` writes it as `compare.html`.
+
 - Before a campaign, each condition is set to two values and the simulations compared. One that changes nothing is reported as NOT TESTED and left out of the breakdown; the report otherwise says which conditions were checked.
 
 - The report names the policy and model it tested, and says push directions in words (front-left, back-right, ...) as well as degrees.

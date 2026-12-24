@@ -20,4 +20,5 @@ if __name__ == "__main__":
         if code:
             sys.exit(code)
     print("\n--- A is the new policy, B is the old one ---")
-    sys.exit(main(["compare", "--by-condition", "fallcheck_out/go2_new/runs.jsonl", "fallcheck_out/go2_old/runs.jsonl"]))
+    sys.exit(main(["compare", "--by-condition", "--html", "fallcheck_out/go2_compare.html", "--names", "new", "old", *flag,
+                   "fallcheck_out/go2_new/runs.jsonl", "fallcheck_out/go2_old/runs.jsonl"]))

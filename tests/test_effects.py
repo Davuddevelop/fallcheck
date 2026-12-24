@@ -48,3 +48,15 @@ def test_a_friction_only_contacts_list_is_covered(tmp_path):
         "</mujoco>", '<contact><pair geom1="floor" geom2="FL_foot" friction="0.6 0.6 0.005 0.0001 0.0001"/></contact></mujoco>'))
     cfg = load_config(OBS)
     assert condition_effects(Env(str(path), cfg), load_policy("examples.policies:zero"), cfg)["friction"]
+
+
+def test_the_comparison_page_says_who_falls_more_and_shows_the_directions(tmp_path):
+    from fallcheck.compare_page import by_direction, write_compare_page
+    for name, policy in (("a", "examples/policy.onnx"), ("b", "examples.policies:zero")):
+        check(MODEL, policy, OBS, runs=60, out_dir=str(tmp_path / name), workers=1, render=False, progress=False)
+    a, b = str(tmp_path / "a" / "runs.jsonl"), str(tmp_path / "b" / "runs.jsonl")
+    sectors = by_direction(read_runs(a)[1], read_runs(b)[1])
+    assert sum(s["n"] for s in sectors) == 60 and len(sectors) == 12
+    page = open(write_compare_page(a, b, str(tmp_path / "c.html"), render=False), encoding="utf-8").read()
+    assert "By push direction" in page and "Both met the same 60 conditions" in page and "<polygon" in page
+    assert "safe" not in page.lower().replace("not prove the robot is safe", "")
