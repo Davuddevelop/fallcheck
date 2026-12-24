@@ -31,7 +31,7 @@ class Env:
 
     def __init__(self, model_path: str, cfg: Config):
         self.cfg = cfg
-        m = self.model = mujoco.MjModel.from_xml_path(model_path)
+        m = self.model = model_path if isinstance(model_path, mujoco.MjModel) else mujoco.MjModel.from_xml_path(model_path)
         self.data = mujoco.MjData(m)
         self._find_ids()
         # How many physics steps fit into one policy step (must be a whole number).

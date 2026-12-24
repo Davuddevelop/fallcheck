@@ -57,6 +57,11 @@ def main(argv=None):
     c.add_argument("--no-render", action="store_true", help="with --html: skip the replays")
     c.add_argument("--names", nargs=2, default=("A", "B"), metavar=("FIRST", "SECOND"), help="with --html: what to call them, e.g. new old")
 
+    w = sub.add_parser("why", help="it walked in training and falls here: find the one change that makes it walk")
+    w.add_argument("--model", required=True, help="MuJoCo MJCF .xml file")
+    w.add_argument("--policy", required=True, help=".onnx, TorchScript .pt, or module:function")
+    w.add_argument("--obs", required=True, help="YAML with the observation/action layout")
+
     m = sub.add_parser("import", help="build obs.yaml and the model from a deploy.yaml (unitree_rl_lab, mjlab)")
     m.add_argument("deploy", help="params/deploy.yaml from the training run")
     m.add_argument("--model", required=True, help="the robot's own MuJoCo .xml, for example go2.xml")
@@ -72,10 +77,21 @@ def main(argv=None):
 
     a = p.parse_args(argv)
     try:
-        return {"run": _run, "gate": _gate, "replay": _replay, "report": _report, "compare": _compare, "inspect": _inspect, "record": _record, "import": _import}[a.cmd](a)
+        return {"run": _run, "gate": _gate, "replay": _replay, "report": _report, "compare": _compare, "inspect": _inspect, "record": _record, "import": _import, "why": _why}[a.cmd](a)
     except (ValueError, FileNotFoundError, ImportError) as e:   # friendly one-line errors for config mistakes
         print(f"error: {e}", file=sys.stderr)
         return 2
+
+
+def _why(a) -> int:
+    from .why import describe, find_why
+    show = sys.stderr.isatty()
+    r = find_why(a.model, a.policy, a.obs,
+                 progress=(lambda k, n: print(f"\r  {k}/{n} changes tried", end="", file=sys.stderr, flush=True)) if show else None)
+    if show:
+        print("\r" + " " * 40 + "\r", end="", file=sys.stderr)
+    print(describe(r))
+    return 0 if r["as_is"]["walks"] else 1
 
 
 def _import(a) -> int:
@@ -90,7 +106,8 @@ def _import(a) -> int:
         print(f"With no push, in {q['seconds']:g} s it {'FELL' if q['fell'] else 'stayed up'}, and moved "
               f"{q['forward_m']:.1f} m forwards, {q['left_m']:.1f} m left (asked: {a.command[0]:g} m/s forwards).")
         if q["fell"]:
-            print("It falls with nothing done to it, so something is wired wrong. Do not trust a fall rate yet.")
+            print("It falls with nothing done to it, so do not trust a fall rate yet. To look for the cause:")
+            print(f"  fallcheck why --model {r['model']} --policy {a.policy} --obs {r['obs']}")
             return 1
     print(f"\nNext:  fallcheck run --model {r['model']} --policy {a.policy or 'your.onnx'} --obs {r['obs']}")
     return 0

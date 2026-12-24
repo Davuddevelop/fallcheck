@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="A free tool that pushes a simulated robot hundreds of times, counts the falls, and tells you how sure it is.">
 <meta name="theme-color" content="#0b0714">
-<meta property="og:title" content="How often does your robot fall?">
+<meta property="og:title" content="Why does your robot fall?">
 <meta property="og:description" content="A free tool that pushes a simulated robot hundreds of times, counts the falls, and tells you how sure it is.">
 <meta property="og:image" content="https://davuddevelop.github.io/fallcheck/site/card.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
-<title>fallcheck: how often does your robot fall?</title>
+<title>fallcheck: why does your robot fall?</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@500;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
 <style>
@@ -54,8 +54,8 @@ footer{position:relative;z-index:2;background:var(--ink);padding:0 var(--gut) ca
 <header class="mast"><a class="mark" href="#top"><img src="logo.svg" alt="">fallcheck</a><a class="gh" href="https://github.com/Davuddevelop/fallcheck">GitHub</a></header>
 <main id="top">
 <section data-scene="hero" style="--len:150"><div class="pin">
-  <h1>How often does your robot fall?</h1>
-  <p>fallcheck pushes a simulated robot hundreds of times and counts. Free and open source.</p>
+  <h1>Why does your robot fall?</h1>
+  <p>It walked in training and falls here. fallcheck looks for the one change that makes it walk, then counts how often a push still knocks it over. Free and open source.</p>
   <a class="btn" href="#run">Run it yourself</a>
 </div></section>
 <section data-scene="crowd" style="--len:190"><div class="pin">
@@ -85,6 +85,7 @@ uv run python examples/quickstart.py</pre><button type="button" id="copy">Copy t
     <p class="fine">Needs git and <a href="https://docs.astral.sh/uv/">uv</a>. The quickstart runs a small example robot 300 times and opens the report. The robots above are <code>examples/go1/run.py</code>. A Go2 with a load on its back, an older policy against a newer one: <code>uv run python examples/go2/run.py</code>.</p>
   </div>
   <ul>
+    <li>Falls with nothing done to it? <code>fallcheck why</code> undoes the usual wiring mistakes one at a time.</li>
     <li>Works with any MuJoCo model and an ONNX, TorchScript or Python policy.</li>
     <li>Any run can be replayed exactly from its file.</li>
     <li>It's a simulation. A low fall rate here doesn't prove a real robot is safe.</li>

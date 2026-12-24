@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **`fallcheck why`**: the policy walked in training and falls here. Runs it undisturbed, undoes the usual wiring mistakes one at a time, and lists the single changes that make it walk (docs/why.md).
+
 - `fallcheck import deploy.yaml --model go2.xml` writes the observation layout and the motor gains from the file a Unitree controller reads (unitree_rl_lab, mjlab), and with `--policy` checks the wiring by running it unpushed.
 
 - `compare --html` writes one page to send: both policies by push direction, and the replay of a push only one survived. `gate` writes it as `compare.html`.

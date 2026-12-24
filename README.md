@@ -2,7 +2,21 @@
 
 ![How often does your robot fall? A field of small robot dogs under a pixel sunset](docs/site/card.png)
 
-**Push, tilt and load a simulated robot hundreds of times, and find out how often it falls, with an honest 95% interval and a replay of the worst fall.**
+**Your policy walked in training and falls in MuJoCo. fallcheck looks for the one change that makes it walk. Then it pushes the robot hundreds of times and tells you how often it still falls.**
+
+```
+fallcheck import deploy.yaml --model go2.xml --policy policy.onnx     # from the file your training wrote
+fallcheck why --model fallcheck_import/model.xml --policy policy.onnx --obs fallcheck_import/obs.yaml
+```
+
+```
+With nothing done to it, it falls after 0.90 s. That is not about robustness: something is wired differently from training.
+...
+2 different single changes make it walk, the smoothest walk first:
+  1. [action scale] action scale 2 -> 0.5
+```
+
+*From a working Go2 policy that we broke on purpose. What it tries, what it misses and how it was tested: [docs/why.md](docs/why.md).*
 
 ![A simulated Unitree Go1 is pushed from the side and falls, with the test conditions on the frame](docs/go1_worst_fall.gif)
 
