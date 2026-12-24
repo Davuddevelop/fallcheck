@@ -50,6 +50,16 @@ python examples/go1/run.py   # needs git: downloads the model, then 600 runs eac
 
 The same commands work on Windows, macOS and Linux (the `.sh` versions are still there for bash). Result: the example policy fell 43 times in 600 (7.2%, interval 5.4% to 9.5%); a robot that does nothing fell 85 times (14.2%). Details, and why the test box had to be widened for this robot: [docs/go1-example.md](docs/go1-example.md).
 
+### Your own Go2 policy
+
+If your training wrote a `params/deploy.yaml` (unitree_rl_lab, mjlab), you do not have to write the config:
+
+```
+fallcheck import deploy.yaml --model go2.xml --policy policy.onnx
+```
+
+It says what it could not express, and runs the policy once with no push so a wiring mistake shows before any fall rate does.
+
 ### A Unitree Go2 with a load
 
 `python examples/go2/run.py` compares an older and a newer Go2 walking policy on the same pushes and loads:

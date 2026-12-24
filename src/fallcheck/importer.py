@@ -1,0 +1,196 @@
+# `fallcheck import deploy.yaml`: turn the file a Unitree-style controller reads (written by unitree_rl_lab and
+# mjlab) into an obs.yaml and a copy of the robot model with that policy's motor gains.
+#
+# How those files store joints (unitree_rl_lab, utils/export_deploy_cfg.py):
+#   joint_ids_map[i]    the motor number of the policy's joint i
+#   stiffness, damping  in MOTOR order
+#   default_joint_pos, action scale and offset, observation scales   in the POLICY's order
+# Anything this file cannot express faithfully is refused with the reason, never guessed.
+from __future__ import annotations
+
+import os
+import xml.etree.ElementTree as ET
+
+import numpy as np
+import yaml
+
+# Motor order of the Unitree quadrupeds (Go1, Go2, A1, B2): FR, FL, RR, RL, each hip, thigh, calf.
+UNITREE_QUAD = [f"{leg}_{part}_joint" for leg in ("FR", "FL", "RR", "RL") for part in ("hip", "thigh", "calf")]
+TERMS = {"base_ang_vel": "base_ang_vel", "base_lin_vel": "base_lin_vel", "projected_gravity": "projected_gravity",
+         "velocity_commands": "command", "joint_pos_rel": "joint_pos", "joint_vel_rel": "joint_vel", "last_action": "last_action"}
+
+
+class _Loader(yaml.SafeLoader):
+    """These files carry Python object tags from training. They are ignored, never constructed."""
+
+
+_Loader.add_multi_constructor("tag:yaml.org,2002:python/", lambda loader, suffix, node: None)
+
+
+def _one(value, what: str) -> float:
+    values = np.atleast_1d(np.asarray(value, dtype=float))
+    if not np.allclose(values, values[0]):
+        raise ValueError(f"{what} differs between joints ({sorted(set(values.tolist()))}); fallcheck supports one value only.")
+    return float(values[0])
+
+
+def read_deploy(path: str, motor_order: list | None = None) -> dict:
+    with open(path, encoding="utf-8") as f:
+        doc = yaml.load(f, Loader=_Loader)
+    need = ("joint_ids_map", "stiffness", "damping", "default_joint_pos", "actions", "observations", "step_dt")
+    missing = [k for k in need if not isinstance(doc, dict) or k not in doc]
+    if missing:
+        raise ValueError(f"{path} does not look like a deploy.yaml: missing {', '.join(missing)}.")
+    ids = [int(i) for i in doc["joint_ids_map"]]
+    order = motor_order or UNITREE_QUAD
+    if sorted(ids) != list(range(len(order))):
+        raise ValueError(f"joint_ids_map has {len(ids)} joints and the motor order known here has {len(order)}. "
+                         "Give the robot's joints in motor order with --motor-order.")
+    joints = [order[i] for i in ids]                                # policy order
+    kp = {order[m]: float(v) for m, v in enumerate(doc["stiffness"])}
+    kd = {order[m]: float(v) for m, v in enumerate(doc["damping"])}
+    default = [float(v) for v in doc["default_joint_pos"]]
+
+    actions = list(doc["actions"].items())
+    if len(actions) != 1 or "JointPosition" not in actions[0][0]:
+        raise ValueError(f"Only one joint-position action is supported; this file has {[a for a, _ in actions]}.")
+    act = actions[0][1]
+    scale = _one(act["scale"], "The action scale")
+    offset = act.get("offset")
+    if offset is not None and not np.allclose(np.asarray(offset, dtype=float), default, atol=1e-3):
+        raise ValueError("The action offset is not the default stance, which fallcheck assumes it is.")
+
+    notes, terms = [], []
+    for name, spec in doc["observations"].items():
+        if name not in TERMS:
+            raise ValueError(f"Observation '{name}' is not one fallcheck can build. It knows: {', '.join(TERMS)}.")
+        if (spec.get("history_length") or 1) != 1:
+            raise ValueError(f"Observation '{name}' stacks {spec['history_length']} past steps; fallcheck cannot do that yet.")
+        clip = spec.get("clip")
+        if clip and min(abs(float(clip[0])), abs(float(clip[1]))) < 100:
+            notes.append(f"'{name}' is clipped to {clip} in training; fallcheck does not clip.")
+        terms.append((TERMS[name], _one(spec.get("scale") if spec.get("scale") is not None else 1.0, f"The scale of '{name}'")))
+    if act.get("clip") and min(abs(float(v)) for pair in act["clip"] for v in pair) < 100:
+        notes.append("Actions are clipped in training; fallcheck does not clip.")
+    return {"joints": joints, "default": default, "kp": kp, "kd": kd, "scale": scale, "terms": terms,
+            "rate_hz": 1.0 / float(doc["step_dt"]), "notes": notes}
+
+
+def write_model(model: str, out: str, spec: dict, timestep: float) -> None:
+    """The robot's own .xml with position motors at the policy's gains; force limits are the model's own."""
+    import mujoco
+    tree = ET.parse(model)
+    root = tree.getroot()
+    if root.find(".//include") is not None:
+        raise ValueError(f"{model} includes other files. Give the robot's own .xml (for example go2.xml, not scene.xml).")
+    original = mujoco.MjModel.from_xml_path(model)
+    limits = {}
+    for a in range(original.nu):
+        name = mujoco.mj_id2name(original, mujoco.mjtObj.mjOBJ_JOINT, original.actuator_trnid[a, 0])
+        if original.actuator_forcelimited[a]:
+            limits[name] = float(np.abs(original.actuator_forcerange[a]).max())
+        elif original.actuator_ctrllimited[a] and original.actuator_biasprm[a, 1] == 0:      # a plain torque motor
+            limits[name] = float(np.abs(original.actuator_ctrlrange[a]).max() * original.actuator_gear[a, 0])
+    missing = [j for j in spec["joints"] if mujoco.mj_name2id(original, mujoco.mjtObj.mjOBJ_JOINT, j) < 0]
+    if missing:
+        raise ValueError(f"The model has no joint named {', '.join(missing[:3])}.")
+
+    here = os.path.dirname(os.path.abspath(model))
+    compiler = root.find("compiler")
+    if compiler is None:
+        compiler = ET.SubElement(root, "compiler")
+    for key in ("meshdir", "texturedir", "assetdir"):               # the copy lives elsewhere
+        if key in compiler.attrib or key == "meshdir":
+            compiler.set(key, os.path.normpath(os.path.join(here, compiler.get(key, "."))))
+    option = root.find("option")
+    if option is None:
+        option = ET.SubElement(root, "option")
+    option.set("timestep", str(timestep))
+    for joint in root.iter("joint"):
+        if joint.get("damping") is not None or joint.get("name") in spec["joints"]:
+            joint.set("damping", "0")                                # the motor's damping is in kv
+        if joint.get("frictionloss") is not None:
+            joint.set("frictionloss", "0")
+    for default in root.iter("default"):
+        for child in [c for c in default if c.tag in ("motor", "position", "velocity", "general")]:
+            default.remove(child)
+    for old in root.findall("actuator"):
+        root.remove(old)
+    actuator = ET.SubElement(root, "actuator")
+    for j in spec["joints"]:
+        attrs = {"name": j, "joint": j, "kp": str(spec["kp"][j]), "kv": str(spec["kd"][j])}
+        if j in limits:
+            attrs["forcerange"] = f"{-limits[j]} {limits[j]}"
+        ET.SubElement(actuator, "position", attrs)
+    for key in root.iter("key"):
+        key.attrib.pop("ctrl", None)
+    if not any(original.geom_type[g] == mujoco.mjtGeom.mjGEOM_PLANE for g in range(original.ngeom)):
+        world = root.find("worldbody")
+        ET.SubElement(world, "geom", name="floor", type="plane", size="0 0 0.05", rgba="0.8 0.8 0.8 1")
+        ET.SubElement(world, "light", pos="0 0 1.5", dir="0 0 -1", directional="true")
+    tree.write(out)
+
+
+def _stance(model: str, spec: dict) -> tuple[str, float | None]:
+    """The free-floating body, and how high it must be for the feet to touch the floor in the default stance."""
+    import mujoco
+    m = mujoco.MjModel.from_xml_path(model)
+    d = mujoco.MjData(m)
+    free = next((j for j in range(m.njnt) if m.jnt_type[j] == mujoco.mjtJoint.mjJNT_FREE), None)
+    if free is None:
+        raise ValueError("The model has no floating base (a free joint).")
+    base = mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, m.jnt_bodyid[free])
+    adr = m.jnt_qposadr[free]
+    d.qpos[adr:adr + 7] = [0, 0, 1, 1, 0, 0, 0]
+    for j, q in zip(spec["joints"], spec["default"]):
+        d.qpos[m.joint(j).qposadr[0]] = q
+    mujoco.mj_forward(m, d)
+    feet = [d.geom_xpos[g][2] - m.geom_size[g][0] for g in range(m.ngeom)
+            if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_SPHERE and m.geom_bodyid[g] > 0 and (m.geom_contype[g] or m.geom_conaffinity[g])]
+    return base, (1.0 - min(feet) if feet else None)
+
+
+def import_deploy(deploy: str, model: str, out_dir: str, command=(0.5, 0.0, 0.0), timestep: float = 0.005,
+                  motor_order: list | None = None) -> dict:
+    """Writes out_dir/model.xml and out_dir/obs.yaml. Returns their paths and notes to read."""
+    spec = read_deploy(deploy, motor_order)
+    os.makedirs(out_dir, exist_ok=True)
+    xml, obs = os.path.join(out_dir, "model.xml"), os.path.join(out_dir, "obs.yaml")
+    write_model(model, xml, spec, timestep)
+    base, height = _stance(xml, spec)
+    if height is None:
+        height = 0.4
+        spec["notes"].append("No ball-shaped feet found, so the starting height is a guess of 0.4 m: check robot.init_height.")
+    window = max(1, round(0.05 * spec["rate_hz"])) / spec["rate_hz"]
+    lines = [f"# Written by `fallcheck import` from {os.path.basename(deploy)}. The test box and the fall rule are fallcheck's",
+             "# defaults: change them to what matters for your robot.", "robot:", f"  base_body: {base}",
+             f"  init_height: {height + 0.01:.3f}", "", "observation:"]
+    for term, scale in spec["terms"]:
+        extra = f", value: {[float(v) for v in command]}" if term == "command" else ""
+        lines.append(f"  - {{term: {term}, scale: {scale:g}{extra}}}")
+    lines += ["", "action:", f"  scale: {spec['scale']:g}", "  joints:                   # in the policy's order"]
+    lines += [f"    {j}: {q:g}" for j, q in zip(spec["joints"], spec["default"])]
+    lines += ["", "control:", f"  rate_hz: {spec['rate_hz']:g}", "push:", f"  window_s: {window:g}",
+              "fall:", "  tilt_deg: 45.0", f"  min_height: {0.45 * height:.3f}"]
+    with open(obs, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return {"model": xml, "obs": obs, "notes": spec["notes"]}
+
+
+def quiet_run(model: str, obs: str, policy: str, seconds: float = 6.0) -> dict:
+    """The policy with nothing done to it. If it already falls, the wiring is wrong, not the policy."""
+    from .config import load_config
+    from .policy import load_policy
+    from .sampling import Conditions
+    from .sim import Env
+    cfg = load_config(obs)
+    env = Env(model, cfg)
+    pol = load_policy(policy)
+    o = env.reset(Conditions(0.0, 0.0, seconds, 0.0, 0.0, 0.8, 0.0), 0)
+    start = env.data.qpos[:2].copy()
+    fell = False
+    for _ in range(int(round(seconds / env.dt))):
+        o = env.step(pol(o))
+        fell = fell or env.is_down()
+    dx, dy = env.data.qpos[:2] - start
+    return {"fell": bool(fell), "forward_m": float(dx), "left_m": float(dy), "seconds": seconds}

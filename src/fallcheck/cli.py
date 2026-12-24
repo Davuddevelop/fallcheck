@@ -57,16 +57,43 @@ def main(argv=None):
     c.add_argument("--no-render", action="store_true", help="with --html: skip the replays")
     c.add_argument("--names", nargs=2, default=("A", "B"), metavar=("FIRST", "SECOND"), help="with --html: what to call them, e.g. new old")
 
+    m = sub.add_parser("import", help="build obs.yaml and the model from a deploy.yaml (unitree_rl_lab, mjlab)")
+    m.add_argument("deploy", help="params/deploy.yaml from the training run")
+    m.add_argument("--model", required=True, help="the robot's own MuJoCo .xml, for example go2.xml")
+    m.add_argument("--policy", help=".onnx: run it once with nothing done to it, to check the wiring")
+    m.add_argument("--out", default="fallcheck_import")
+    m.add_argument("--command", nargs=3, type=float, default=(0.5, 0.0, 0.0), metavar=("VX", "VY", "TURN"))
+    m.add_argument("--timestep", type=float, default=0.005, help="physics step used in training, seconds")
+    m.add_argument("--motor-order", help="joint names in motor order, comma separated (Unitree quadrupeds are known)")
+
     k = sub.add_parser("record", help="check a runs.jsonl against the record format; --share writes a copy safe to send")
     k.add_argument("runs_file")
     k.add_argument("--share", help="write a copy to this path with local file paths removed")
 
     a = p.parse_args(argv)
     try:
-        return {"run": _run, "gate": _gate, "replay": _replay, "report": _report, "compare": _compare, "inspect": _inspect, "record": _record}[a.cmd](a)
+        return {"run": _run, "gate": _gate, "replay": _replay, "report": _report, "compare": _compare, "inspect": _inspect, "record": _record, "import": _import}[a.cmd](a)
     except (ValueError, FileNotFoundError, ImportError) as e:   # friendly one-line errors for config mistakes
         print(f"error: {e}", file=sys.stderr)
         return 2
+
+
+def _import(a) -> int:
+    from .importer import import_deploy, quiet_run
+    order = [j.strip() for j in a.motor_order.split(",")] if a.motor_order else None
+    r = import_deploy(a.deploy, a.model, a.out, command=a.command, timestep=a.timestep, motor_order=order)
+    print(f"Wrote: {r['obs']}, {r['model']}")
+    for note in r["notes"]:
+        print(f"note: {note}")
+    if a.policy:
+        q = quiet_run(r["model"], r["obs"], a.policy)
+        print(f"With no push, in {q['seconds']:g} s it {'FELL' if q['fell'] else 'stayed up'}, and moved "
+              f"{q['forward_m']:.1f} m forwards, {q['left_m']:.1f} m left (asked: {a.command[0]:g} m/s forwards).")
+        if q["fell"]:
+            print("It falls with nothing done to it, so something is wired wrong. Do not trust a fall rate yet.")
+            return 1
+    print(f"\nNext:  fallcheck run --model {r['model']} --policy {a.policy or 'your.onnx'} --obs {r['obs']}")
+    return 0
 
 
 def _push_note(obs: str) -> None:

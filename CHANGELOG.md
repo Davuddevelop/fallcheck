@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `fallcheck import deploy.yaml --model go2.xml` writes the observation layout and the motor gains from the file a Unitree controller reads (unitree_rl_lab, mjlab), and with `--policy` checks the wiring by running it unpushed.
+
 - `compare --html` writes one page to send: both policies by push direction, and the replay of a push only one survived. `gate` writes it as `compare.html`.
 
 - Before a campaign, each condition is set to two values and the simulations compared. One that changes nothing is reported as NOT TESTED and left out of the breakdown; the report otherwise says which conditions were checked.
