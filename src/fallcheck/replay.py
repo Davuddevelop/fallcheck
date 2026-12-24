@@ -33,6 +33,10 @@ def replay_case(runs_path: str, run: int, model=None, policy=None, obs=None, gif
     cfg = load_config(obs)
     if cfg.hash != meta["config_hash"]:
         print("warning: the observation/box config differs from the one used in the run (hash changed).")
+    elif "config" in meta:
+        for (where, then), (_, now) in zip(_joint_orders(meta["config"]), _joint_orders(cfg.resolved)):
+            if then != now:
+                print(f"warning: joint order differs: {where} in {obs} is not in the order the run used ({', '.join(then)}).")
     env, pol = Env(model, cfg), load_policy(policy)
     c = Conditions(**rec["conditions"])
     frames = []
@@ -43,6 +47,12 @@ def replay_case(runs_path: str, run: int, model=None, policy=None, obs=None, gif
     if gif:
         save_gif(frames, gif)
     return res, same
+
+
+def _joint_orders(config: dict) -> list:
+    """(where, joint names in their order) for every place the order matters. The fingerprint ignores the order."""
+    return ([("action.joints", list(config["action"]["joints"]))] +
+            [(f"the joints of {t['term']}", list(t["joints"])) for t in config["observation"] if "joints" in t])
 
 
 def _font(size: int):

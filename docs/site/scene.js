@@ -100,7 +100,7 @@
   function mix(a, b, u) { return a + (b - a) * u; }
   function size() {
     vw = innerWidth; vh = canvas.clientHeight; phone = vw <= 760; var px = phone ? 2 : vw > 1700 ? 3 : 2.5, w = Math.round(vw / px), h = Math.round(vh / px);
-    gl.setSize(w, h, false); rt.setSize(w, h); post.children[0].material.uniforms.r.value.set(w, h); cam.aspect = vw / vh; blocks(phone ? 4 : 8); key = "";
+    gl.setSize(w, h, false); rt.setSize(w, h); post.children[0].material.uniforms.r.value.set(w, h); cam.aspect = vw / vh; blocks(cam.aspect < .9 ? 4 : 8); key = "";
     secs.forEach(function (s) { s.top = s.e.offsetTop; s.pin = s.e.offsetHeight - innerHeight; }); dirty = true;
   }
   var A = new T.Vector3();
@@ -114,12 +114,14 @@
     var pp = prog("push"), clock = pp < .8 ? pp / .8 * 1.9 : mix(1.9, span + .8, (pp - .8) / .2), sort = ss(.08, .62, prog("sort")), down = prog("push") >= 1 ? 1 : 0, k2 = clock.toFixed(4) + "|" + sort.toFixed(4) + down;
     if (k2 !== key) { key = k2; $("#count").textContent = poseAll(clock, sort, down); }
     var a = SHOT[s.n], b = u > 0 ? SHOT[secs[i + 1].n] : a, f = phone ? 1.0 : 1, zoom = phone ? Z[s.n] : 1, zb = phone && i + 1 < secs.length ? Z[secs[i + 1].n] : 1;
+    var wide = function (n, z) { return n !== "sort" ? z : cam.aspect < .9 ? Math.max(1.2, 1 / cam.aspect) : Math.max(1, 1.85 / cam.aspect); };  // all four blocks in view
+    zoom = wide(s.n, zoom); if (i + 1 < secs.length) zb = wide(secs[i + 1].n, zb);
     var t = up.apply(null, a.t).lerp(up.apply(null, b.t), u); A.copy(up.apply(null, a.p)).lerp(up.apply(null, b.p), u);
     if (s.n === "push") A.x += p * (1 - u) * 1.6; if (s.n === "hero") A.y += p * (1 - u) * .15;
     A.sub(t).multiplyScalar(mix(zoom, zb, u)).add(t);
     cam.position.copy(A); cam.fov = mix(a.f, b.f, u) * f; cam.lookAt(t); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); sky.position.copy(A);
     var la = s.n === "sort" ? ss(.62, .74, p) : 0;
-    tags.forEach(function (e, k) { e.style.opacity = la; if (!la) return; pv.copy(up(-7.0, (1.5 - k) * BLOCK, 0)).project(cam); e.style.transform = "translate(" + (pv.x + 1) / 2 * vw + "px," + (1 - pv.y) / 2 * vh + "px) translate(-50%,0)"; });
+    tags.forEach(function (e, k) { e.style.opacity = la; if (!la) return; pv.copy(up(-7.0, (1.5 - k) * BLOCK, 0)).project(cam); var half = e.offsetWidth / 2 + 4; e.style.transform = "translate(" + Math.max(half, Math.min(vw - half, (pv.x + 1) / 2 * vw)) + "px," + (1 - pv.y) / 2 * vh + "px) translate(-50%,0)"; });
     gl.setRenderTarget(rt); gl.render(scene, cam); gl.setRenderTarget(null); gl.render(post, pc);
   }
   addEventListener("resize", size); addEventListener("load", size); if (document.fonts && document.fonts.ready) document.fonts.ready.then(size);

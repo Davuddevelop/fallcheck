@@ -83,7 +83,7 @@ def gate(model: str, policy: str, obs: str, baseline: str | None = None, baselin
                 raise ValueError("--baseline-ref needs a policy file: a Python policy cannot be read from an earlier commit. Use --baseline.")
             baseline = from_git(baseline_ref, policy, tmp)
         new = check(model, policy, obs, runs=runs, out_dir=new_dir, workers=workers, render=render, progress=progress)
-        res = {"runs": new.n, "falls_new": new.falls, "new_dir": new_dir}
+        res = {"runs": new.n, "falls_new": new.falls, "new_dir": new_dir, "blew_new": sum(r["blew_up"] for r in new.runs)}
         if baseline is None:
             return {**res, "verdict": "nothing to compare"}
         if os.path.exists(policy) and os.path.exists(baseline) and file_hash(policy) == file_hash(baseline):
@@ -98,7 +98,7 @@ def gate(model: str, policy: str, obs: str, baseline: str | None = None, baselin
     dead = [n for n, changed in new.meta.get("condition_effects", {}).items() if not changed]
     from .compare_page import write_compare_page               # imported here: the page uses this module
     page = write_compare_page(a, b, os.path.join(out_dir, "compare.html"), render=render, names=("new", "old"))
-    return {**res, "page": page, "not_tested": dead, "falls_old": old.falls, "verdict": decide(c), "comparison": c, "p": sign_test(c["only_a"], c["only_b"]),
+    return {**res, "blew_old": sum(r["blew_up"] for r in old.runs), "page": page, "not_tested": dead, "falls_old": old.falls, "verdict": decide(c), "comparison": c, "p": sign_test(c["only_a"], c["only_b"]),
             "places": [r for r in by_condition(a, b) if sign_test(*_only(a, b, r)) < ALPHA]}
 
 
@@ -122,6 +122,10 @@ def summary(r: dict) -> str:
     n, v = r["runs"], r["verdict"]
     tail = ("\n\n<sub>Measured in simulation, inside the test box in your obs.yaml. Fewer falls here does not show that a robot is "
             "safe. Made by [fallcheck](https://github.com/Davuddevelop/fallcheck).</sub>\n")
+    blown = [f"{r[key]} of the {who} runs" for key, who in (("blew_new", "new policy's"), ("blew_old", "last version's")) if r.get(key)]
+    if blown:
+        tail = (f"\n\n**The simulator blew up** (NaN or huge values) in {' and '.join(blown)}. These are counted as falls; "
+                "check the model, its motor gains and the physics step before trusting the comparison.") + tail
     if v == "nothing to compare":
         return (f"## fallcheck: nothing to compare with yet\n\nThis policy file is new, so it was tested but not compared. It fell in "
                 f"**{r['falls_new']} of {n}** runs ({_pct(r['falls_new'], n)})." + tail)

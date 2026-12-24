@@ -46,4 +46,4 @@ The falls concentrate in the strongest pushes. Requested push impulse for the sh
 
 *The fastest fall of the seed-0 run: run 70, 0.76 s in, a 16.56 N·s push requested (19.88 delivered) at 0.54 s, a 10.7 degree slope, 1.57 kg payload, friction 0.76, motors 16.1% weaker.*
 
-Caveats: the policy was trained in the same box it is tested in, a 12-minute PPO run is not a tuned locomotion policy (it only has to stand), and the Go2 and other robots have not been tried.
+Caveats: the policy was trained in the same box it is tested in, a 12-minute PPO run is not a tuned locomotion policy (it only has to stand), and this example says nothing about other robots (for a Go2, see [go2-example.md](go2-example.md)).

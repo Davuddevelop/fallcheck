@@ -76,6 +76,12 @@ def check(model: str, policy: str, obs: str, runs: int = 300, out_dir: str | Non
         raise ValueError(f"--runs must be at least 1, got {runs}.")
     if not os.path.exists(model):
         raise FileNotFoundError(f"Model file not found: {model}")
+    if out_dir:                                             # before the runs, not after them
+        there = os.path.abspath(out_dir)
+        while not os.path.exists(there) and os.path.dirname(there) != there:
+            there = os.path.dirname(there)
+        if not os.path.isdir(there):
+            raise ValueError(f"--out {out_dir}: {there} is a file, so no folder can be made there. Choose another --out.")
     cfg = load_config(obs)
     env = Env(model, cfg)                                   # fails early on a bad model / joint names
     pol = load_policy(policy)
@@ -142,7 +148,10 @@ def write_runs(path: str, meta: dict, runs: list):
 
 def read_runs(path: str):
     with open(path) as f:
-        rows = [json.loads(line) for line in f if line.strip()]
+        try:
+            rows = [json.loads(line) for line in f if line.strip()]
+        except ValueError as e:                              # not JSON, or not text at all
+            raise ValueError(f"{path} is not a fallcheck runs file (it is not one JSON record per line).") from e
     if not rows or rows[0].get("type") != "meta":
         raise ValueError(f"{path} is not a fallcheck runs file (first line should be the 'meta' record).")
     return rows[0], rows[1:]

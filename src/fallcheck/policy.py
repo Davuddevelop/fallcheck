@@ -17,7 +17,11 @@ class OnnxPolicy:
         opts = ort.SessionOptions()
         opts.intra_op_num_threads = 1          # single thread: same numbers every time, and workers don't fight
         opts.inter_op_num_threads = 1
-        self.session = ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
+        try:
+            self.session = ort.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
+        except Exception as e:
+            first = (str(e).strip().splitlines() or [type(e).__name__])[0]
+            raise ValueError(f"{path} could not be loaded as an ONNX policy (empty, cut off or not ONNX?): {first}") from e
         inp, out = self.session.get_inputs()[0], self.session.get_outputs()[0]
         self.name = inp.name
         self.in_dim = inp.shape[-1] if isinstance(inp.shape[-1], int) else None
@@ -56,7 +60,9 @@ class CallablePolicy:
     def __init__(self, spec: str):
         module, _, func = spec.partition(":")
         sys.path.insert(0, os.getcwd())
-        self.fn = getattr(importlib.import_module(module), func)
+        self.fn = getattr(importlib.import_module(module), func, None)
+        if not callable(self.fn):
+            raise ValueError(f"Python module '{module}' has no function called '{func}'.")
         self.in_dim = self.out_dim = None
 
     def __call__(self, obs: np.ndarray) -> np.ndarray:
@@ -96,6 +102,13 @@ def check_policy_sizes(policy, cfg: Config):
                          f"{cfg.n_actions} joints.")
 
 
+def check_finite(action, when: str = ""):
+    """A NaN or inf action is a broken policy (or export), not a fall of the robot: stop instead of counting it."""
+    if not np.isfinite(np.asarray(action, dtype=np.float64)).all():
+        raise ValueError(f"The policy returned NaN or inf{when}, so nothing was counted. Check the exported file "
+                         "(normalisation statistics with a zero spread are a common cause) and the observation scales.")
+
+
 def dry_run(env, policy, cfg: Config, conditions, sim_seed: int):
     """One call on a real observation: catches size problems for any policy kind, in plain words."""
     obs = env.reset(conditions, sim_seed)
@@ -105,6 +118,7 @@ def dry_run(env, policy, cfg: Config, conditions, sim_seed: int):
         raise ValueError(f"The policy failed on a {obs.shape[0]}-value observation ({cfg.describe_obs()}): {e}") from e
     if out.shape != (cfg.n_actions,):
         raise ValueError(f"The policy returned shape {out.shape}, expected ({cfg.n_actions},): one value per joint.")
+    check_finite(out, " for the first observation")
 
 
 def file_hash(path: str) -> str:

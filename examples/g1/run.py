@@ -7,6 +7,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 if __name__ == "__main__":                      # needed: fallcheck starts worker processes
+    import fallcheck  # noqa: F401  before setup imports mujoco: this sets MUJOCO_GL, so the replay draws on headless Linux
     from setup import fetch
     model, policy = fetch()
     os.chdir(os.path.dirname(os.path.dirname(HERE)))

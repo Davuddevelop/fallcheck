@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Observation history.** A term can carry its last steps (`history: {steps: 5}`), oldest or newest first, term by term or frame by frame. `import` reads it from `deploy.yaml`.
+- `action.scale` can be one number per joint. `gait_phase` can be a 2-number clock (`period:`) as well as the 4-number one (`freq_hz:`). `why` and `import` handle both, and say in plain words when a policy's size does not fit the layout.
+- **`fallcheck chain`**: does one network's output look like what the next was trained to receive? It now says it does not as soon as any one output is far out, not only when the average is.
+- `why` also names the inputs that look nothing like the averages stored in the policy file. Reading them from `.onnx` uses the `onnx` package, which is now a dependency.
+- **Behaviour change:** weak motors now also lower torque limits written on joints, as on the Unitree G1. Old runs with weak motors on such models will not replay the same, and their falls were measured with the joint limits at full strength.
+- Fixed: an unexpected error left with exit code 1, which `gate` and the GitHub check read as "the new policy falls more". It now exits 2 with one line; set `FALLCHECK_DEBUG=1` for the traceback.
+- Fixed: when the simulator blew up, MuJoCo reset the robot and the run could count as "did not fall". Such runs now count as falls, are marked `blew_up` in `runs.jsonl`, and are reported. Older runs files still load; their blown-up runs cannot be told apart and may replay differently.
+- A model that drives a joint with a torque or velocity motor is refused (it was silently fed joint angles).
+- Fixed: a policy returning NaN or inf was counted as falls. It is now an error.
+- `compare` refuses runs made with a different fall rule, episode length, push window or noise, and warns when the control settings differ. `--names` also applies to the text, and two files with the same name are shown with their folder. `compare --html` leaves out a replay that does not reproduce the stored result.
+- `replay` says when the joint order differs from the run's.
+- Plain messages for common mistakes in `obs.yaml`, `deploy.yaml`, policy files and `--out`. Printed commands are quoted, so paths with spaces work.
+
 - **`fallcheck why`**: the policy walked in training and falls here. Runs it undisturbed, undoes the usual wiring mistakes one at a time, and lists the single changes that make it walk (docs/why.md).
 
 - `fallcheck import deploy.yaml --model go2.xml` writes the observation layout and the motor gains from the file a Unitree controller reads (unitree_rl_lab, mjlab), and with `--policy` checks the wiring by running it unpushed.

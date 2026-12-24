@@ -5,6 +5,7 @@ build/
 dist/
 .pytest_cache/
 fallcheck_out/
+MUJOCO_LOG.TXT
 *.local.md
 examples/go1/menagerie/
 examples/playground_go1/third_party/

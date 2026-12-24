@@ -11,9 +11,14 @@ import mujoco
 import numpy as np
 
 from .config import Config
+from .policy import check_finite
 from .sampling import Conditions
 
 GRAVITY_DIR = np.array([0.0, 0.0, -1.0])
+# MuJoCo's warnings for a simulation that has blown up. It then RESETS the robot by itself and carries on, so without
+# looking at these a blown-up run ends standing in its start pose and would be counted as "did not fall".
+BLOWN = (mujoco.mjtWarning.mjWARN_BADQPOS, mujoco.mjtWarning.mjWARN_BADQVEL, mujoco.mjtWarning.mjWARN_BADQACC,
+         mujoco.mjtWarning.mjWARN_BADCTRL)
 
 
 @dataclass
@@ -25,6 +30,7 @@ class RunResult:
     delivered_impulse: float     # N*s the simulator actually applied
     steps: int
     final_hash: str              # fingerprint of the final state, for bit-for-bit replay checks
+    blew_up: bool = False        # the simulation itself failed (NaN or huge values); counted as a fall, never as "up"
 
 
 class Env:
@@ -43,6 +49,8 @@ class Env:
                              f"{m.opt.timestep} s (ratio {ratio:.4f}). Change control.rate_hz or the model timestep.")
         self.dt = self.substeps * m.opt.timestep           # length of one control step, seconds
         self.n_steps = round(cfg.duration_s / self.dt)
+        if self.n_steps < 1:
+            raise ValueError(f"episode.duration_s {cfg.duration_s:g} is shorter than one control step ({self.dt:g} s).")
         self.grace_steps = max(1, round(cfg.fall_grace_s / self.dt))
         # Remember the original model numbers; every reset starts from them, then applies the conditions.
         names = ("body_mass", "body_inertia", "geom_friction", "geom_quat", "pair_friction",
@@ -89,6 +97,14 @@ class Env:
             acts = [a for a in range(m.nu) if m.actuator_trnid[a, 0] == j]
             if len(acts) != 1:
                 raise ValueError(f"Joint '{name}' needs exactly one actuator, found {len(acts)}.")
+            a = acts[0]
+            servo = m.actuator_biastype[a] != mujoco.mjtBias.mjBIAS_NONE and not (
+                m.actuator_biastype[a] == mujoco.mjtBias.mjBIAS_AFFINE and m.actuator_biasprm[a, 1] == 0)
+            if not servo:
+                raise ValueError(f"Joint '{name}' is driven by a torque or velocity motor, but fallcheck sends a target angle "
+                                 "(default + scale * action) to it. Give the model position actuators "
+                                 "(<position joint=... kp=... kv=...>) with the gains used in training, or run "
+                                 "`fallcheck import deploy.yaml`, which writes such a model.")
             self.qadr.append(m.jnt_qposadr[j]); self.dadr.append(m.jnt_dofadr[j]); self.act.append(acts[0])
         planes = [g for g in range(m.ngeom) if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_PLANE]
         if not planes:
@@ -244,6 +260,12 @@ class Env:
             self.phase = np.fmod(self.phase + 2 * math.pi * self.dt * self.cfg.gait_freq_hz + math.pi, 2 * math.pi) - math.pi
         return self.observe()
 
+    def blew_up(self) -> bool:
+        d = self.data
+        if any(d.warning[int(w)].number for w in BLOWN):
+            return True
+        return not (np.abs(d.qpos).max() < mujoco.mjMAXVAL and np.abs(d.qvel).max() < mujoco.mjMAXVAL)   # NaN fails too
+
     # ---------- the fall rule ----------
     def tilt_deg(self) -> float:
         up = self.data.xmat[self.fall_body].reshape(3, 3)[:, 2]          # torso's own "up" axis in the world
@@ -268,15 +290,19 @@ def run_episode(env: Env, policy, c: Conditions, sim_seed: int, policy_seed: int
     obs = env.reset(c, sim_seed)
     rng = np.random.default_rng(policy_seed)                # the policy's own random stream
     down_since = None                                       # step index where the current "down" streak began
-    fall_step, max_tilt = None, 0.0
+    fall_step, max_tilt, blown = None, 0.0, False
     for i in range(env.n_steps):
         action = np.asarray(policy(obs), dtype=np.float64)
         if action.shape != (cfg.n_actions,):
             raise ValueError(f"Policy returned {action.shape}, expected ({cfg.n_actions},) "
                              f"(one value per joint in action.joints).")
+        check_finite(action, f" at {i * env.dt:.2f} s of an episode")
         if cfg.policy_noise_std > 0:
             action = action + rng.normal(0.0, cfg.policy_noise_std, action.shape)
         obs = env.step(action)
+        if env.blew_up():                                   # the state now means nothing: stop, and never call it "up"
+            blown, fall_step = True, i if down_since is None else down_since
+            break
         max_tilt = max(max_tilt, env.tilt_deg())
         if on_step is not None:
             on_step(env)
@@ -292,4 +318,4 @@ def run_episode(env: Env, policy, c: Conditions, sim_seed: int, policy_seed: int
         fell=fall_step is not None,
         fall_time=None if fall_step is None else (fall_step + 1) * env.dt,   # time at the end of the first "down" step
         max_tilt_deg=max_tilt, requested_impulse=c.push_impulse, delivered_impulse=env.delivered,
-        steps=env.k, final_hash=env.state_hash())
+        steps=env.k, final_hash=env.state_hash(), blew_up=blown)

@@ -5,6 +5,8 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
+import os
 from dataclasses import dataclass, field
 
 import yaml
@@ -134,8 +136,36 @@ def _merge(base: dict, extra: dict, path: str = "") -> dict:
     for k, v in extra.items():
         if k not in base:
             raise ValueError(f"Unknown setting '{path}{k}'. Valid here: {sorted(base)}")
-        out[k] = _merge(base[k], v, f"{path}{k}.") if isinstance(base[k], dict) and isinstance(v, dict) else v
+        if isinstance(base[k], dict) and not isinstance(v, dict):
+            raise ValueError(f"'{path}{k}' must be a section with {sorted(base[k])} under it, got {v!r}. Delete the line to use the defaults.")
+        out[k] = _merge(base[k], v, f"{path}{k}.") if isinstance(base[k], dict) else v
     return out
+
+
+def _number(value, what: str) -> float:
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        out = math.nan
+    if isinstance(value, bool) or not math.isfinite(out):
+        raise ValueError(f"{what} must be a number, got {value!r}")
+    return out
+
+
+def read_yaml(path: str, loader=yaml.SafeLoader):
+    """The file as YAML, with mistakes in one plain line."""
+    if os.path.isdir(path):
+        raise ValueError(f"{path} is a folder; give the .yaml file itself.")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return yaml.load(f, Loader=loader)
+    except yaml.YAMLError as e:
+        mark = getattr(e, "problem_mark", None)
+        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        tab = " YAML does not allow tabs for indenting: use spaces." if "\\t" in str(e) else ""
+        raise ValueError(f"{path} is not valid YAML{where}: {getattr(e, 'problem', None) or e}.{tab}") from e
+    except UnicodeDecodeError as e:
+        raise ValueError(f"{path} is not a text file.") from e
 
 
 def _steps(value, what: str) -> int:
@@ -160,8 +190,9 @@ def _action_scale(value, joints: list, path: str):
 
 
 def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
-    with open(path) as f:
-        raw = yaml.safe_load(f) or {}
+    raw = read_yaml(path) or {}
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path} must be a list of settings like 'observation:' and 'action:', got a {type(raw).__name__}.")
     for key in REQUIRED:
         if key not in raw:
             raise ValueError(f"{path}: missing required section '{key}'")
@@ -179,6 +210,8 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
     # --- observation layout ---
     terms, command, lin_vel_site, ang_vel_site = [], [], "", ""
     term_joints, extras, gait_freq, gait_period, history = {}, [], 0.0, 0.0, []
+    if not isinstance(raw["observation"], list) or not raw["observation"]:
+        raise ValueError(f"{path}: 'observation' must be a list of terms, one per line:  - {{term: joint_pos}}")
     for item in raw["observation"]:
         name = item.get("term") if isinstance(item, dict) else None
         if name not in KNOWN_TERMS:
@@ -226,7 +259,7 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
             if not isinstance(freq, (int, float)) or isinstance(freq, bool) or not 0 < freq < 20:
                 raise ValueError(f"{path}: the 'gait_phase' term needs the step frequency, for example  freq_hz: 1.4")
             gait_freq = keep["freq_hz"] = float(freq)
-        terms.append((name, float(item.get("scale", 1.0))))
+        terms.append((name, _number(item.get("scale", 1.0), f"{path}: {name} 'scale'")))
         extras.append(keep)
 
     stacked = max(history, default=1) > 1          # with one step of everything, order and layout mean nothing
@@ -236,6 +269,11 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
 
     # --- action layout ---
     act = raw["action"]
+    if not isinstance(act, dict):
+        raise ValueError(f"{path}: 'action' must have 'scale' and 'joints' under it.")
+    for key in ("scale", "joints"):
+        if act.get(key) is None:
+            raise ValueError(f"{path}: action.{key} is missing.")
     if set(act) - {"scale", "joints", "confirmed_order"}:
         raise ValueError(f"{path}: 'action' may only contain 'scale', 'joints' and 'confirmed_order'")
     # A starter file from `fallcheck inspect` lists joints in the MODEL's order, which may not be the order the
@@ -252,12 +290,28 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
     if not isinstance(joints, dict) or not joints:
         raise ValueError(f"{path}: action.joints must map each joint name to its default angle")
 
-    scale = _action_scale(act["scale"], list(joints), path)
+    for j, q in joints.items():
+        _number(q, f"{path}: the default angle of joint '{j}' in action.joints")
+    try:
+        scale = _action_scale(act["scale"], list(joints), path)
+    except TypeError as e:
+        raise ValueError(f"{path}: action.scale must be a number, or one number per joint.") from e
 
     # --- the test box ---
     for name, rng in cfg["box"].items():
-        if len(rng) != 2 or rng[0] > rng[1]:
+        if not isinstance(rng, list) or len(rng) != 2:
+            raise ValueError(f"{path}: box.{name} must be [low, high], got {rng!r}. To hold it at one value write [x, x].")
+        low, high = (_number(v, f"{path}: box.{name}") for v in rng)
+        if low > high:
             raise ValueError(f"{path}: box.{name} must be [low, high] with low <= high, got {rng}")
+    if float(cfg["box"]["friction"][0]) < 0:
+        raise ValueError(f"{path}: box.friction cannot be negative, got {cfg['box']['friction']}")
+    for section, key in (("control", "rate_hz"), ("push", "window_s"), ("episode", "duration_s")):
+        if _number(cfg[section][key], f"{path}: {section}.{key}") <= 0:
+            raise ValueError(f"{path}: {section}.{key} must be more than 0, got {cfg[section][key]!r}")
+    for section, key in (("robot", "init_height"), ("fall", "tilt_deg"), ("fall", "min_height"), ("fall", "grace_s"),
+                         ("noise", "init_joint_rad"), ("noise", "policy_action_std")):
+        _number(cfg[section][key], f"{path}: {section}.{key}")
 
     stored = {k: (dict(v) if isinstance(v, dict) else v) for k, v in cfg.items()}
     for section, key in OPTIONAL:

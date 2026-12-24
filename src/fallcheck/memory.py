@@ -126,7 +126,9 @@ def chain(first: str, second: str, at: int, samples: int = 500) -> dict:
     mean, std = b[0][at:at + n], b[1][at:at + n]
     z = np.sqrt(np.mean(((out - mean) / np.maximum(std, FLAT)) ** 2, axis=0))
     d = distance(out, mean, std)
-    return {"distance": d, "fits": d <= FAR, "outputs": n, "at": at, "far": int((z > FAR).sum()),
+    far = int((z > FAR).sum())
+    # one average over all outputs can hide a few that are far out, so any such output counts
+    return {"distance": d, "fits": d <= FAR and far == 0, "outputs": n, "at": at, "far": far,
             "worst": [{"output": int(i), "here": (float(out[:, i].mean()), float(out[:, i].std())),
                        "training": (float(mean[i]), float(std[i]))} for i in np.argsort(-z)[:5]]}
 
@@ -136,7 +138,7 @@ def describe_chain(r: dict) -> str:
     if r["fits"]:
         return head + "\nThat is within what we would expect. It does not prove that the connection is right."
     lines = [head, f"{r['far']} of {r['outputs']} are far out. The furthest:", "  output   first network gives      second was trained on"]
-    lines += [f"  {w['output']:>6}   {w['here'][0]:+.2f} (spread {w['here'][1]:.2f})     {w['training'][0]:+.2f} (spread {w['training'][1]:.2f})" for w in r["worst"]]
+    lines += [f"  {w['output']:>6}   {w['here'][0]:+.2f} (spread {w['here'][1]:.2f})     {w['training'][0]:+.2f} (spread {w['training'][1]:.2f})" for w in r["worst"][:r["far"] or None]]
     lines += ["", "So the outputs are probably not used the way training used them. Check, in the training code, what happens to the",
               "first network's output before the second sees it. Often it is clipped, multiplied by a spread and added to an average.",
               "Also check that --at points at the right input. This is a strong hint, not proof."]

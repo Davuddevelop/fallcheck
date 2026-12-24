@@ -45,14 +45,14 @@ def trial(doc: dict, model, policy, seeds: int = SEEDS) -> dict:
     """Runs the policy undisturbed. `walks`: it never fell and moved roughly as commanded, from every starting pose."""
     env, cfg = _build(doc, model)
     steps, want = int(round(SECONDS / env.dt)), np.array((list(cfg.command) + [0, 0])[:2], dtype=float)
-    up, errors, rough = [], [], []
+    up, errors, rough, nan_at, blew_up = [], [], [], None, False
     for seed in range(seeds):
         obs = env.reset(CALM, seed)
         speed, tilt, jerk, last, fell = [], [], [], None, False
         for k in range(steps):
             action = np.asarray(policy(obs), dtype=float)
             if not np.isfinite(action).all():
-                fell = True
+                fell, nan_at = True, k * env.dt
                 break
             obs = env.step(action)
             rot = env.data.xmat[env.base].reshape(3, 3)
@@ -61,7 +61,8 @@ def trial(doc: dict, model, policy, seeds: int = SEEDS) -> dict:
             if last is not None:
                 jerk.append(np.abs(action - last).mean())
             last = action
-            if not np.isfinite(env.data.qpos).all() or env.is_down():
+            blew_up = blew_up or env.blew_up()
+            if blew_up or env.is_down():
                 fell = True
                 break
         up.append((k + 1) * env.dt if fell else SECONDS)
@@ -73,7 +74,7 @@ def trial(doc: dict, model, policy, seeds: int = SEEDS) -> dict:
     stood = len(up) == seeds and min(up) >= SECONDS
     err = max(errors)
     ok = stood and (not cfg.command or err <= max(0.5 * float(np.linalg.norm(want)), 0.15))
-    return {"walks": ok, "stood": stood, "up_s": min(up), "speed_error": err, "score": err + float(np.mean(rough))}
+    return {"walks": ok, "stood": stood, "nan_at": nan_at, "blew_up": blew_up, "up_s": min(up), "speed_error": err, "score": err + float(np.mean(rough))}
 
 
 # ---------- what to undo ----------
@@ -264,6 +265,8 @@ def describe(r: dict, command: str = "") -> str:
                 "That does not prove the wiring: some mistakes only show when the robot is pushed (docs/why.md).\n"
                 "Next: `fallcheck run` pushes it, to see how often it falls.")
     first = (f"With nothing done to it, it stays up but does not move as commanded (off by {a['speed_error']:.2f} m/s)." if a["stood"]
+             else f"With nothing done to it, the policy returns NaN or inf after {a['nan_at']:.2f} s: check the export and the observation scales." if a.get("nan_at") is not None
+             else f"With nothing done to it, the simulation blows up (NaN or huge values) within {a['up_s']:.2f} s: check the model, its motor gains and the physics step." if a.get("blew_up")
              else f"With nothing done to it, it falls after {a['up_s']:.2f} s. That is not about robustness: something is wired differently from training.")
     lines = [first, f"Tried {r['tried']} single changes: " + ", ".join(f"{n} {k}" for k, n in r["kinds"].items()) + "."]
     if not r["fixes"]:

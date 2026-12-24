@@ -30,10 +30,11 @@ def summarize(meta: dict, rows: list) -> dict:
         breakdown[name] = bin_counts(vals, [r["fell"] for r in rows], low, high) if tested else []
     fell = [r for r in rows if r["fell"]]
     # Worst fall = the run that fell fastest. With no falls, show the closest call (largest tilt) and say so.
-    worst = min(fell, key=lambda r: (r["fall_time"], r["run"])) if fell else max(rows, key=lambda r: (r["max_tilt_deg"], -r["run"]))
+    real = [r for r in fell if not r.get("blew_up")] or fell           # a blown-up run shows nothing worth replaying
+    worst = min(real, key=lambda r: (r["fall_time"], r["run"])) if fell else max(rows, key=lambda r: (r["max_tilt_deg"], -r["run"]))
     ratios = [r["delivered_impulse"] / r["requested_impulse"] for r in rows if r["requested_impulse"] > 0.05]
     return {"n": n, "falls": falls, "rate": falls / n, "lo": lo, "hi": hi, "breakdown": breakdown,
-            "worst": worst, "worst_is_fall": bool(fell), "box": box,
+            "worst": worst, "worst_is_fall": bool(fell), "box": box, "blew_up": sum(bool(r.get("blew_up")) for r in rows),
             "ratio_min": min(ratios) if ratios else 1.0, "ratio_max": max(ratios) if ratios else 1.0}
 
 
@@ -45,6 +46,11 @@ def headline(s: dict) -> str:
     text = f"**{s['falls']} {'fall' if s['falls'] == 1 else 'falls'} in {s['n']} {'run' if s['n'] == 1 else 'runs'} = {_pct(s['rate'])}** (95% Wilson interval: {_pct(s['lo'])} to {_pct(s['hi'])})."
     return text + (("\n\n" + zero_fall_message(s["n"])) if s["falls"] == 0 else "")
 
+
+
+def blown_text(n: int) -> str:
+    return (f"{n} {'run' if n == 1 else 'runs'} blew up the simulator (NaN or huge values). They are counted as falls, not as "
+            "standing, but they are a failure of the simulation: check the model, its motor gains and the physics step.") if n else ""
 
 
 def findings(s: dict, min_falls: int = 3) -> list:
@@ -191,6 +197,8 @@ def _box_rows(meta: dict):
 def markdown(meta: dict, s: dict, gif) -> str:
     out = ["# fallcheck report", "", headline(s), ""]
     out += ["## What stands out", ""] + [f"- {t}" for t in lead_sentences(s)] + [""]
+    if s.get("blew_up"):
+        out += [f"**{blown_text(s['blew_up'])}**", ""]
     if checked_text(meta):
         out += [checked_text(meta), ""]
     out += [f"> {HONESTY}", ""]
@@ -289,6 +297,7 @@ def html_page(meta: dict, s: dict, gif, rows=None) -> str:
             img = f'<img class="replay" alt="replay of the worst fall" src="data:image/gif;base64,{base64.b64encode(f.read()).decode()}">'
     box = "".join(f"<tr><td>{e(a)}</td><td>{e(b)}</td></tr>" for a, b in _box_rows(meta))
     warning = [t for t in [checked_text(meta)] if t.startswith("NOT TESTED")]     # first thing read, not a footnote
+    warning += [blown_text(s["blew_up"])] if s.get("blew_up") else []
     lead = "".join(f"<li>{e(t)}</li>" for t in warning + lead_sentences(s))
     dots = _dot_strip(rows) if rows else ""
     head = (f"Fastest fall: run {s['worst']['run']}, {s['worst']['fall_time']:.2f} s into the episode." if s["worst_is_fall"] else

@@ -16,6 +16,8 @@ import xml.etree.ElementTree as ET
 import numpy as np
 import yaml
 
+from .config import read_yaml
+
 # Motor order of the Unitree quadrupeds (Go1, Go2, A1, B2): FR, FL, RR, RL, each hip, thigh, calf.
 UNITREE_QUAD = [f"{leg}_{part}_joint" for leg in ("FR", "FL", "RR", "RL") for part in ("hip", "thigh", "calf")]
 # Motor order of the Unitree G1 with 29 joints: left leg, right leg, waist, left arm, right arm.
@@ -44,17 +46,35 @@ def _one(value, what: str) -> float:
 
 
 def read_deploy(path: str, motor_order: list | None = None) -> dict:
-    with open(path, encoding="utf-8") as f:
-        doc = yaml.load(f, Loader=_Loader)
+    try:
+        return _read_deploy(path, motor_order)
+    except (KeyError, TypeError, AttributeError, IndexError, ZeroDivisionError) as e:       # a shape not foreseen below
+        raise ValueError(f"{path}: an entry is missing or has the wrong form ({type(e).__name__}: {e}).") from e
+
+
+def _read_deploy(path: str, motor_order: list | None) -> dict:
+    doc = read_yaml(path, _Loader)
     need = ("joint_ids_map", "stiffness", "damping", "default_joint_pos", "actions", "observations", "step_dt")
     missing = [k for k in need if not isinstance(doc, dict) or k not in doc]
     if missing:
         raise ValueError(f"{path} does not look like a deploy.yaml: missing {', '.join(missing)}.")
+    empty = [k for k in need if doc[k] is None]
+    if empty:
+        raise ValueError(f"{path}: {', '.join(empty)} is empty.")
+    for key, kind, what in (("actions", dict, "a section"), ("observations", dict, "a section"), ("joint_ids_map", list, "a list"),
+                            ("stiffness", list, "a list"), ("damping", list, "a list"), ("default_joint_pos", list, "a list")):
+        if not isinstance(doc[key], kind):
+            raise ValueError(f"{path}: {key} must be {what}, got {doc[key]!r}.")
+    if isinstance(doc["step_dt"], bool) or not isinstance(doc["step_dt"], (int, float)) or not doc["step_dt"] > 0:
+        raise ValueError(f"{path}: step_dt is the seconds between policy steps and must be more than 0, got {doc['step_dt']!r}.")
     ids = [int(i) for i in doc["joint_ids_map"]]
     order = motor_order or (UNITREE_G1_29 if len(ids) == len(UNITREE_G1_29) else UNITREE_QUAD)
     if sorted(ids) != list(range(len(order))):
         raise ValueError(f"joint_ids_map has {len(ids)} joints and the motor order known here has {len(order)}. "
                          "Give the robot's joints in motor order with --motor-order.")
+    for key in ("stiffness", "damping", "default_joint_pos"):
+        if len(doc[key]) != len(ids):
+            raise ValueError(f"{path}: {key} has {len(doc[key])} numbers for {len(ids)} joints.")
     joints = [order[i] for i in ids]                                # policy order
     kp = {order[m]: float(v) for m, v in enumerate(doc["stiffness"])}
     kd = {order[m]: float(v) for m, v in enumerate(doc["damping"])}
@@ -64,6 +84,8 @@ def read_deploy(path: str, motor_order: list | None = None) -> dict:
     if len(actions) != 1 or "JointPosition" not in actions[0][0]:
         raise ValueError(f"Only one joint-position action is supported; this file has {[a for a, _ in actions]}.")
     act = actions[0][1]
+    if not isinstance(act, dict) or act.get("scale") is None:
+        raise ValueError(f"{path}: actions.{actions[0][0]} has no scale.")
     scale = np.atleast_1d(np.asarray(act["scale"], dtype=float))
     if scale.size not in (1, len(joints)):
         raise ValueError(f"The action scale lists {scale.size} numbers for {len(joints)} joints.")
@@ -193,6 +215,8 @@ def import_deploy(deploy: str, model: str, out_dir: str, command=(0.5, 0.0, 0.0)
                   motor_order: list | None = None) -> dict:
     """Writes out_dir/model.xml and out_dir/obs.yaml. Returns their paths and notes to read."""
     spec = read_deploy(deploy, motor_order)
+    if os.path.exists(out_dir) and not os.path.isdir(out_dir):
+        raise ValueError(f"--out {out_dir} is a file; choose a folder name.")
     os.makedirs(out_dir, exist_ok=True)
     xml, obs = os.path.join(out_dir, "model.xml"), os.path.join(out_dir, "obs.yaml")
     write_model(model, xml, spec, timestep)
@@ -228,7 +252,7 @@ def import_deploy(deploy: str, model: str, out_dir: str, command=(0.5, 0.0, 0.0)
 def quiet_run(model: str, obs: str, policy: str, seconds: float = 6.0) -> dict:
     """The policy with nothing done to it. If it already falls, the wiring is wrong, not the policy."""
     from .config import load_config
-    from .policy import check_policy_sizes, dry_run, load_policy
+    from .policy import check_finite, check_policy_sizes, dry_run, load_policy
     from .sampling import Conditions
     from .sim import Env
     cfg = load_config(obs)
@@ -239,9 +263,14 @@ def quiet_run(model: str, obs: str, policy: str, seconds: float = 6.0) -> dict:
     dry_run(env, pol, cfg, calm, 0)
     o = env.reset(calm, 0)
     start = env.data.qpos[:2].copy()
-    fell = False
+    fell = blew_up = False
     for _ in range(int(round(seconds / env.dt))):
-        o = env.step(pol(o))
+        action = pol(o)
+        check_finite(action, f" at {env.k * env.dt:.2f} s of the quiet run")
+        o = env.step(action)
+        if env.blew_up():
+            fell = blew_up = True
+            break
         fell = fell or env.is_down()
     dx, dy = env.data.qpos[:2] - start
-    return {"fell": bool(fell), "forward_m": float(dx), "left_m": float(dy), "seconds": seconds}
+    return {"fell": bool(fell), "blew_up": blew_up, "forward_m": float(dx), "left_m": float(dy), "seconds": seconds}

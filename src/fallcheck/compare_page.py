@@ -92,7 +92,11 @@ def _replays(path_a, path_b, meta_a, meta_b, runs_a, runs_b, names: tuple, rende
             for i, (tag, path, meta) in enumerate(((names[0], path_a, meta_a), (names[1], path_b, meta_b))):
                 gif = os.path.join(tmp, f"{i}.gif")
                 try:
-                    replay_case(path, run, policy=meta["policy"], gif=gif)
+                    _, same = replay_case(path, run, policy=meta["policy"], gif=gif)
+                    if not same:                             # the picture could then show the opposite of its caption
+                        shots.append(f"<p>No replay for {tag}: run again here, it did not reproduce the stored result exactly "
+                                     "(another MuJoCo or onnxruntime version, another machine, or changed files).</p>")
+                        continue
                     data = base64.b64encode(_small(gif)).decode()
                     shots.append(f'<figure><img alt="Replay of run {run} with policy {tag}" src="data:image/gif;base64,{data}">'
                                  f'<figcaption>{tag}{" fell" if i == loser else " stayed up"}</figcaption></figure>')
@@ -121,6 +125,7 @@ def write_compare_page(path_a: str, path_b: str, out: str, render: bool = True, 
                 f"{'less than 1 time in 10,000' if p < 1e-4 else f'about 1 time in {round(1 / p):,}' if p < 0.5 else 'most of the time'}.")
     notes = "".join(f'<p class="warn">{tag}: {e(t)}</p>' for tag, m in ((a, meta_a), (b, meta_b))
                     for t in [checked_text(m)] if t.startswith("NOT TESTED"))
+    notes += "".join(f'<p class="warn">Warning: {e(w)}</p>' for w in c["warnings"])
     rows = "".join(f"<tr><td>{e(LABELS[x['condition']][0])}</td><td>{x['lo']:g} to {x['hi']:g} {e(LABELS[x['condition']][1])}</td>"
                    f"<td>{x['n']}</td><td>{x['falls_a']}</td><td>{x['falls_b']}</td></tr>"
                    for x in by_condition(path_a, path_b) if x["falls_a"] + x["falls_b"])

@@ -4,8 +4,10 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import traceback
 
 from . import __version__
+from ._shell import quote
 from .stats import zero_fall_message
 
 
@@ -55,7 +57,7 @@ def main(argv=None):
     c.add_argument("--by-condition", action="store_true", help="also compare inside each bin of each condition")
     c.add_argument("--html", help="also write a page to send someone: by push direction, with replays")
     c.add_argument("--no-render", action="store_true", help="with --html: skip the replays")
-    c.add_argument("--names", nargs=2, default=("A", "B"), metavar=("FIRST", "SECOND"), help="with --html: what to call them, e.g. new old")
+    c.add_argument("--names", nargs=2, metavar=("FIRST", "SECOND"), help="what to call them, e.g. new old")
 
     w = sub.add_parser("why", help="it walked in training and falls here: find the one change that makes it walk")
     w.add_argument("--model", required=True, help="MuJoCo MJCF .xml file")
@@ -83,8 +85,15 @@ def main(argv=None):
     a = p.parse_args(argv)
     try:
         return {"run": _run, "gate": _gate, "replay": _replay, "report": _report, "compare": _compare, "inspect": _inspect, "record": _record, "import": _import, "why": _why, "chain": _chain}[a.cmd](a)
-    except (ValueError, FileNotFoundError, ImportError) as e:   # friendly one-line errors for config mistakes
-        print(f"error: {e}", file=sys.stderr)
+    except Exception as e:
+        # Never let a crash leave with exit code 1: for `gate` that means "the new policy falls more".
+        if os.environ.get("FALLCHECK_DEBUG"):
+            traceback.print_exc()
+        if isinstance(e, (ValueError, FileNotFoundError, ImportError)):        # our own messages, written to be read
+            print(f"error: {e}", file=sys.stderr)
+        else:
+            first = (str(e).strip().splitlines() or [""])[0]
+            print(f"error: {type(e).__name__}: {first} (set FALLCHECK_DEBUG=1 to see the traceback)", file=sys.stderr)
         return 2
 
 
@@ -111,17 +120,21 @@ def _import(a) -> int:
     order = [j.strip() for j in a.motor_order.split(",")] if a.motor_order else None
     r = import_deploy(a.deploy, a.model, a.out, command=a.command, timestep=a.timestep, motor_order=order)
     print(f"Wrote: {r['obs']}, {r['model']}")
+    paths = f"--model {quote(r['model'])} --policy {quote(a.policy or 'your.onnx')} --obs {quote(r['obs'])}"
     for note in r["notes"]:
         print(f"note: {note}")
     if a.policy:
         q = quiet_run(r["model"], r["obs"], a.policy)
+        if q["blew_up"]:
+            print("With no push, the simulation blew up (NaN or huge values). Check the model, its motor gains and --timestep.")
+            return 1
         print(f"With no push, in {q['seconds']:g} s it {'FELL' if q['fell'] else 'stayed up'}, and moved "
               f"{q['forward_m']:.1f} m forwards, {q['left_m']:.1f} m left (asked: {a.command[0]:g} m/s forwards).")
         if q["fell"]:
             print("It falls with nothing done to it, so do not trust a fall rate yet. To look for the cause:")
-            print(f"  fallcheck why --model {r['model']} --policy {a.policy} --obs {r['obs']}")
+            print(f"  fallcheck why {paths}")
             return 1
-    print(f"\nNext:  fallcheck run --model {r['model']} --policy {a.policy or 'your.onnx'} --obs {r['obs']}")
+    print(f"\nNext:  fallcheck run {paths}")
     return 0
 
 
@@ -146,6 +159,10 @@ def _run(a) -> int:
     print(f"\n{res.falls} {'fall' if res.falls == 1 else 'falls'} in {res.n} {'run' if res.n == 1 else 'runs'} = {100 * res.rate:.1f}%   (95% Wilson interval {100 * lo:.1f}% to {100 * hi:.1f}%)")
     if res.falls == 0:
         print(zero_fall_message(res.n))
+    blown = sum(bool(r.get("blew_up")) for r in res.runs)
+    if blown:
+        from .report import blown_text
+        print("WARNING: " + blown_text(blown))
     print("This is a measured rate inside the declared test box, in simulation. It is not a safety proof.")
     written = [f for f in res.files if os.path.exists(f)]
     print("Wrote: " + ", ".join(written))
@@ -155,7 +172,7 @@ def _run(a) -> int:
     print(f"\nOpen the report:   {os.path.join(a.out, 'report.html')}")
     fallen = sorted((r for r in res.runs if r["fell"]), key=lambda r: r["fall_time"])
     if fallen:
-        print(f"Replay a fall:     fallcheck replay {runs_file} --run {fallen[0]['run']} --gif fall.gif")
+        print(f"Replay a fall:     fallcheck replay {quote(runs_file)} --run {fallen[0]['run']} --gif fall.gif")
     return 0
 
 
@@ -190,7 +207,8 @@ def _replay(a) -> int:
 
 def _compare(a) -> int:
     from .compare import by_condition, compare, format_by_condition, format_comparison
-    text = format_comparison(compare(a.runs_a, a.runs_b))
+    names = tuple(a.names) if a.names else None
+    text = format_comparison(compare(a.runs_a, a.runs_b), names)
     if a.by_condition:
         text += "\n" + format_by_condition(by_condition(a.runs_a, a.runs_b))
     print(text)
@@ -199,7 +217,7 @@ def _compare(a) -> int:
             f.write(text + "\n")
     if a.html:
         from .compare_page import write_compare_page
-        print(f"\nPage: {write_compare_page(a.runs_a, a.runs_b, a.html, render=not a.no_render, names=tuple(a.names))}")
+        print(f"\nPage: {write_compare_page(a.runs_a, a.runs_b, a.html, render=not a.no_render, names=names or ("A", "B"))}")
     return 0
 
 

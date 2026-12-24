@@ -9,7 +9,7 @@ import fallcheck.why as why
 from conftest import MODEL, OBS, ROOT
 from fallcheck.cli import main
 from fallcheck.config import load_config
-from fallcheck.memory import training_memory
+from fallcheck.memory import chain, training_memory
 
 POLICY = f"{ROOT}/examples/policy.onnx"
 
@@ -87,3 +87,13 @@ def test_two_networks_joined_wrongly(tmp_path, capsys):
     small = _onnx(tmp_path / "small.onnx", 0 * ones, ones, 0.1 * np.eye(4))
     assert main(["chain", small, second, "--at", "2"]) == 0
     assert "does not prove" in capsys.readouterr().out
+
+
+def test_a_few_bad_outputs_are_not_hidden_by_the_average(tmp_path, capsys):
+    ones = np.ones(4)
+    second = _onnx(tmp_path / "second.onnx", 0 * ones, ones, np.zeros((4, 2)))
+    first = _onnx(tmp_path / "first.onnx", 0 * ones, ones, np.diag([1.0, 1.0, 1.0, 7.0]))    # one output 7 times too big
+    r = chain(first, second, 0)
+    assert r["distance"] < 4 and r["far"] == 1 and not r["fits"]
+    assert main(["chain", first, second, "--at", "0"]) == 1
+    assert "1 of 4 are far out" in capsys.readouterr().out

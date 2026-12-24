@@ -102,12 +102,14 @@ fallcheck replay fallcheck_out/runs.jsonl --run 42           # re-run one case e
 fallcheck compare out_a/runs.jsonl out_b/runs.jsonl          # two policies, same conditions
 ```
 
-or from Python (put it under `if __name__ == "__main__":`, it starts worker processes):
+or from Python:
 
 ```python
 from fallcheck import check
-result = check("my_robot.xml", "policy.onnx", "obs.yaml", runs=300)
-print(result.falls, result.n, result.interval)
+
+if __name__ == "__main__":      # needed: check() starts worker processes
+    result = check("my_robot.xml", "policy.onnx", "obs.yaml", runs=300)
+    print(result.falls, result.n, result.interval)
 ```
 
 - **Model:** a MuJoCo `.xml` with a floating base (a free joint), a plane for the floor, and one actuator per controlled joint.
@@ -181,12 +183,12 @@ fallcheck records both numbers for every run and groups its tables by the reques
 
 | | |
 |---|---|
-| `src/fallcheck/` | the tool (about 1,200 lines): `stats`, `config`, `sampling`, `sim`, `policy`, `runner`, `replay`, `report`, `compare`, `gate`, `inspect_model`, `cli` |
-| `examples/` | the example quadruped, a trainer (`train_ppo.py`), a policy exporter (`export_policy.py`), pre-trained policies, `go1/` |
+| `src/fallcheck/` | the tool (about 3,300 lines): `stats`, `config`, `sampling`, `sim`, `policy`, `runner`, `effects`, `replay`, `report`, `compare`, `compare_page`, `gate`, `importer`, `why`, `memory`, `inspect_model`, `record`, `cli` |
+| `examples/` | the example quadruped, a trainer (`train_ppo.py`), a policy exporter (`export_policy.py`), pre-trained policies, `go1/`, `go2/`, `g1/`, `unitree_g1/`, `playground_go1/` |
 | `docs/` | `how-it-works.md` (a beginner's lesson), `exporting-your-policy.md`, `comparing-policies.md`, `go1-example.md`, `example-results.md`, `record-format.md` |
 | `tests/` | the `pytest` suite |
 
-Roadmap: more observation terms and robots (the Unitree Go2 and others from MuJoCo Menagerie); optional noise on observations and actions.
+Roadmap: more observation terms (height scans) and robots; optional noise on observations.
 
 ## License
 

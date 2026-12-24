@@ -16,16 +16,34 @@ def compare(path_a: str, path_b: str) -> dict:
     if any(a["conditions"] != b["conditions"] for a, b in zip(runs_a, runs_b)):
         raise ValueError("The two files were not run on identical conditions, so they cannot be paired. "
                          "Use the same --seed-sampling, --runs and test box (obs.yaml) for both.")
+    cfg_a, cfg_b = meta_a.get("config", {}), meta_b.get("config", {})
+    # What counts as a fall, how long a run is and how it is disturbed must match, or the two counts mean different things.
+    # The observation and action layouts may differ: that is how two policies differ.
+    differ = [k for k in ("fall", "episode", "push", "noise") if cfg_a.get(k) != cfg_b.get(k)]
+    if differ:
+        told = "; ".join(f"{k}: {cfg_a.get(k)} against {cfg_b.get(k)}" for k in differ)
+        raise ValueError(f"The two files were run with different {', '.join(differ)} settings, so their falls cannot be compared "
+                         f"({told}). Use the same settings in both obs.yaml files and run again.")
+    warnings = []
+    if cfg_a.get("control") != cfg_b.get("control"):          # a policy may really run at another rate: say it, loudly
+        warnings.append(f"the control settings differ ({cfg_a.get('control')} against {cfg_b.get('control')}). Unless each policy "
+                        "was trained at its own rate, this comparison is not fair.")
     fa, fb = [r["fell"] for r in runs_a], [r["fell"] for r in runs_b]
     n = len(fa)
     both = sum(a and b for a, b in zip(fa, fb))
     only_a = sum(a and not b for a, b in zip(fa, fb))
     only_b = sum(b and not a for a, b in zip(fa, fb))
     diff, lo, hi = paired_difference(fa, fb)
+    for tag, rows in (("A", runs_a), ("B", runs_b)):
+        blown = sum(bool(r.get("blew_up")) for r in rows)
+        if blown:
+            warnings.append(f"{blown} of {tag}'s runs blew up the simulator (NaN or huge values). They are counted as falls; "
+                            "check the model and the physics step before trusting the difference.")
     return {"n": n, "falls_a": sum(fa), "falls_b": sum(fb), "ci_a": wilson_interval(sum(fa), n),
             "ci_b": wilson_interval(sum(fb), n), "both": both, "only_a": only_a, "only_b": only_b,
             "neither": n - both - only_a - only_b, "diff": diff, "diff_lo": lo, "diff_hi": hi,
             "policy_a": meta_a["policy"], "policy_b": meta_b["policy"],
+            "warnings": warnings,
             "sim_seeds_differ": meta_a["base_seeds"] != meta_b["base_seeds"]}
 
 
@@ -82,9 +100,20 @@ def _pct(x: float) -> str:
     return f"{100 * x:.1f}%"
 
 
-def format_comparison(c: dict) -> str:
+def _short(a: str, b: str) -> tuple:
+    """File names; with the parent folder when the two names would otherwise read the same."""
+    x, y = _name(a), _name(b)
+    if x == y and a != b:
+        x, y = ("/".join(p.replace("\\", "/").split("/")[-2:]) for p in (a, b))
+    return x, y
+
+
+def format_comparison(c: dict, names: tuple | None = None) -> str:
     n, d = c["n"], c["diff"]
-    lines = [f"A: {_name(c['policy_a'])}", f"B: {_name(c['policy_b'])}", "",
+    pa, pb = _short(c["policy_a"], c["policy_b"])
+    if names:
+        pa, pb = f"{names[0]} ({pa})", f"{names[1]} ({pb})"
+    lines = [f"A: {pa}", f"B: {pb}", "",
              f"A fell in {c['falls_a']}/{n} runs = {_pct(c['falls_a'] / n)}  (95% Wilson interval {_pct(c['ci_a'][0])} to {_pct(c['ci_a'][1])})",
              f"B fell in {c['falls_b']}/{n} runs = {_pct(c['falls_b'] / n)}  (95% Wilson interval {_pct(c['ci_b'][0])} to {_pct(c['ci_b'][1])})", "",
              f"On the same {n} conditions:  fell under both: {c['both']}   only A: {c['only_a']}   only B: {c['only_b']}   neither: {c['neither']}", "",
@@ -96,5 +125,6 @@ def format_comparison(c: dict) -> str:
         lines.append("The interval includes zero: these runs cannot tell the two policies apart.")
     if c["sim_seeds_differ"]:
         lines.append("Note: the simulator/policy seeds differ between the two files; the conditions are still identical.")
+    lines += [f"WARNING: {w}" for w in c.get("warnings", [])]
     lines.append("This compares the policies inside the declared box, in simulation. It says nothing about conditions outside it.")
     return "\n".join(lines)
