@@ -12,10 +12,10 @@ import yaml
 # Observation terms fallcheck knows how to build, and their size. "n" = number of joints the term reads.
 KNOWN_TERMS = {"base_lin_vel": 3, "base_ang_vel": 3, "projected_gravity": 3, "joint_pos": "n", "joint_vel": "n", "last_action": "n",
                "command": "value",      # as many numbers as the constant listed in the YAML (e.g. a velocity command)
-               "gait_phase": 4}         # cos and sin of a walking clock for two legs, half a cycle apart
+               "gait_phase": 4}         # cos and sin of a walking clock for two legs, half a cycle apart; 2 with `period`
 # Keys each term may carry besides `term` and `scale`.
 TERM_KEYS = {"base_lin_vel": {"site"}, "base_ang_vel": {"site"}, "command": {"value"}, "joint_pos": {"joints"},
-             "joint_vel": {"joints"}, "gait_phase": {"freq_hz"}}
+             "joint_vel": {"joints"}, "gait_phase": {"freq_hz", "period"}}
 # Settings added later. Left out of the fingerprint when unused, so older runs files still match their config.
 OPTIONAL = (("robot", "keyframe"), ("push", "body"), ("fall", "body"))
 
@@ -58,7 +58,7 @@ class Config:
     obs_terms: list                 # [(name, scale), ...] in the order the policy expects
     joint_names: list               # action joints, in policy output order
     default_pos: list               # default stance angle for each joint (rad)
-    action_scale: float             # target = default + action_scale * action (rad)
+    action_scale: float | list      # target = default + action_scale * action (rad); a list = one per joint
     rate_hz: float
     box: dict
     push_window_s: float
@@ -72,7 +72,8 @@ class Config:
     lin_vel_site: str = ""                          # optional: measure base_lin_vel at this site (like an IMU velocimeter)
     ang_vel_site: str = ""                          # optional: measure base_ang_vel at this site (like an IMU gyro)
     term_joints: dict = field(default_factory=dict)  # term position -> (joint names, their defaults or None)
-    gait_freq_hz: float = 0.0                       # step frequency of the `gait_phase` clock
+    gait_freq_hz: float = 0.0                       # step frequency of the `gait_phase` clock (4 numbers)
+    gait_period_s: float = 0.0                      # or: seconds per step cycle of the one-clock form (2 numbers)
     keyframe: str = ""                              # a keyframe of the model to start from (holds joints the policy does not drive)
     push_body: str = ""
     fall_body: str = ""
@@ -88,6 +89,8 @@ class Config:
 
     def term_size(self, name: str, i: int | None = None) -> int:
         size = KNOWN_TERMS[name]
+        if name == "gait_phase" and self.gait_period_s:
+            return 2
         if isinstance(size, int):
             return size
         if size == "value":
@@ -141,6 +144,21 @@ def _steps(value, what: str) -> int:
     return value
 
 
+def _action_scale(value, joints: list, path: str):
+    """One number, or one per joint (a mapping by joint name, or a list in action.joints order). All equal = one number."""
+    if isinstance(value, dict):
+        if set(value) != set(joints):
+            odd = sorted(set(value) ^ set(joints))
+            raise ValueError(f"{path}: action.scale must name exactly the joints in action.joints; these differ: {', '.join(map(str, odd[:4]))}")
+        value = [value[j] for j in joints]
+    if not isinstance(value, list):
+        return float(value)
+    if len(value) != len(joints):
+        raise ValueError(f"{path}: action.scale lists {len(value)} numbers for {len(joints)} joints")
+    value = [float(v) for v in value]
+    return value[0] if len(set(value)) == 1 else value
+
+
 def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
     with open(path) as f:
         raw = yaml.safe_load(f) or {}
@@ -160,7 +178,7 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
 
     # --- observation layout ---
     terms, command, lin_vel_site, ang_vel_site = [], [], "", ""
-    term_joints, extras, gait_freq, history = {}, [], 0.0, []
+    term_joints, extras, gait_freq, gait_period, history = {}, [], 0.0, 0.0, []
     for item in raw["observation"]:
         name = item.get("term") if isinstance(item, dict) else None
         if name not in KNOWN_TERMS:
@@ -194,12 +212,19 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
                 raise ValueError(f"{path}: {name} 'joints' must be a list of joint names, or a mapping of name to default angle")
             term_joints[len(terms)] = (names, [float(v) for v in j.values()] if isinstance(j, dict) else None)
             keep["joints"] = dict(j) if isinstance(j, dict) else names
-        if name == "gait_phase":
+        if name == "gait_phase" and (gait_freq or gait_period):
+            raise ValueError(f"{path}: the 'gait_phase' term can appear only once")
+        if name == "gait_phase" and "period" in item:
+            period = item["period"]
+            if "freq_hz" in item:
+                raise ValueError(f"{path}: give the 'gait_phase' term 'freq_hz' (4 numbers) or 'period' (2 numbers), not both")
+            if not isinstance(period, (int, float)) or isinstance(period, bool) or not 0.05 < period <= 20:
+                raise ValueError(f"{path}: the 'gait_phase' period is the length of one step cycle in seconds, for example  period: 0.6")
+            gait_period = keep["period"] = float(period)
+        elif name == "gait_phase":
             freq = item.get("freq_hz")
             if not isinstance(freq, (int, float)) or isinstance(freq, bool) or not 0 < freq < 20:
                 raise ValueError(f"{path}: the 'gait_phase' term needs the step frequency, for example  freq_hz: 1.4")
-            if gait_freq:
-                raise ValueError(f"{path}: the 'gait_phase' term can appear only once")
             gait_freq = keep["freq_hz"] = float(freq)
         terms.append((name, float(item.get("scale", 1.0))))
         extras.append(keep)
@@ -227,6 +252,8 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
     if not isinstance(joints, dict) or not joints:
         raise ValueError(f"{path}: action.joints must map each joint name to its default angle")
 
+    scale = _action_scale(act["scale"], list(joints), path)
+
     # --- the test box ---
     for name, rng in cfg["box"].items():
         if len(rng) != 2 or rng[0] > rng[1]:
@@ -237,7 +264,7 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
         if not stored[section][key]:
             del stored[section][key]
     resolved = {**stored, "observation": [{"term": n, "scale": s, **keep} for (n, s), keep in zip(terms, extras)],
-                "action": {"scale": float(act["scale"]), "joints": dict(joints)}}
+                "action": {"scale": dict(zip(joints, scale)) if isinstance(scale, list) else scale, "joints": dict(joints)}}
     order = {k: True for k, v in (("newest_first", newest_first), ("by_frame", by_frame)) if v}
     if order:                                       # left out when unused, so the fingerprint stays as it was
         resolved["history"] = order
@@ -245,8 +272,8 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
     return Config(
         base_body=cfg["robot"]["base_body"], init_height=float(cfg["robot"]["init_height"]),
         obs_terms=terms, history=history, newest_first=newest_first, by_frame=by_frame, command=command, lin_vel_site=lin_vel_site, ang_vel_site=ang_vel_site, term_joints=term_joints,
-        gait_freq_hz=gait_freq, keyframe=cfg["robot"]["keyframe"], push_body=cfg["push"]["body"], fall_body=cfg["fall"]["body"], joint_names=list(joints), default_pos=[float(v) for v in joints.values()],
-        action_scale=float(act["scale"]), rate_hz=float(cfg["control"]["rate_hz"]),
+        gait_freq_hz=gait_freq, gait_period_s=gait_period, keyframe=cfg["robot"]["keyframe"], push_body=cfg["push"]["body"], fall_body=cfg["fall"]["body"], joint_names=list(joints), default_pos=[float(v) for v in joints.values()],
+        action_scale=scale, rate_hz=float(cfg["control"]["rate_hz"]),
         box={k: (float(v[0]), float(v[1])) for k, v in cfg["box"].items()},
         push_window_s=float(cfg["push"]["window_s"]),
         fall_tilt_deg=float(cfg["fall"]["tilt_deg"]), fall_min_height=float(cfg["fall"]["min_height"]),

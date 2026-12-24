@@ -67,7 +67,7 @@ Then let fallcheck check the sizes: a mismatch stops with a message like
 | Joints in a different order than the policy outputs | Wrong leg gets each command | `fallcheck inspect` writes a starter file that refuses to run until you set `confirmed_order: true` |
 | `obs.yaml` terms or scales differ from training | Observation is wrong in a way sizes cannot reveal | Write the terms and scales down from your training code, line by line |
 | Past steps stacked in another order than in training | Same size, scrambled inputs | Check oldest or newest first, and term by term or step by step; see `history` in [how-it-works.md](how-it-works.md#a-history-of-past-steps) |
-| Control rate or action scale differs from training | Policy acts too fast, too slow, too big | Copy them from your training config |
+| Control rate or action scale differs from training | Policy acts too fast, too slow, too big | Copy them from your training config; the action scale can be one number or one per joint |
 | Your policy needs inputs fallcheck cannot build (height scans, a gait clock) | It cannot run | fallcheck builds `base_lin_vel`, `base_ang_vel`, `projected_gravity`, `joint_pos`, `joint_vel`, `last_action`, `gait_phase` and a constant `command`, each with a history of past steps if you ask. [Open an issue](../.github/ISSUE_TEMPLATE/new_robot_support.md) with what you need |
 
 If your policy was trained with a velocity command as an input, add `{term: command, value: [vx, vy, yaw_rate]}` at the position the policy expects it. The value is the same in every run (use zeros to test standing still). Checked so far against one third-party policy (see `examples/playground_go1/`), not more.

@@ -49,6 +49,7 @@ class Env:
                  "actuator_gainprm", "actuator_biasprm", "actuator_forcerange", "jnt_actfrcrange")
         self._orig = {n: getattr(m, n).copy() for n in names}
         self.default = np.array(cfg.default_pos)
+        self.action_scale = np.array(cfg.action_scale) if isinstance(cfg.action_scale, list) else cfg.action_scale
         self.last_action = np.zeros(cfg.n_actions)
 
     # ---------- setup helpers ----------
@@ -165,6 +166,16 @@ class Env:
         """The walking clock: left and right legs half a cycle apart; both held at pi when told to stand."""
         return np.array([math.pi, math.pi] if self._standing() else [0.0, math.pi])
 
+    def _gait_phase(self) -> np.ndarray:
+        period = self.cfg.gait_period_s
+        if not period:                                     # two legs: cos, cos, sin, sin
+            return np.concatenate([np.cos(self.phase), np.sin(self.phase)])
+        cmd = (list(self.cfg.command) + [0.0, 0.0, 0.0])[:3]     # one clock, as mjlab builds it: sin, cos
+        if self.cfg.command and math.hypot(cmd[0], cmd[1]) + abs(cmd[2]) <= 0.1:
+            return np.zeros(2)                             # told to stand
+        angle = 2 * math.pi * ((self.k * self.dt) % period / period)
+        return np.array([math.sin(angle), math.cos(angle)])
+
     def _site_velocity(self, site: int) -> np.ndarray:
         res = np.zeros(6)                                  # angular then linear, in the site's own frame
         mujoco.mj_objectVelocity(self.model, self.data, mujoco.mjtObj.mjOBJ_SITE, site, res, 1)
@@ -202,7 +213,7 @@ class Env:
             "joint_vel": d.qvel[self.dadr],
             "last_action": self.last_action,
             "command": np.asarray(self.cfg.command, dtype=np.float64),     # constant, set in the YAML (0 = stand still)
-            "gait_phase": np.concatenate([np.cos(self.phase), np.sin(self.phase)]),
+            "gait_phase": self._gait_phase(),
         }
         out = []
         for i, (n, s) in enumerate(self.cfg.obs_terms):
@@ -218,7 +229,7 @@ class Env:
         if self._past.maxlen:                               # remember what the policy saw before this action
             self._past.append(self._frame())
         self.last_action = np.asarray(action, dtype=np.float64)
-        d.ctrl[self.act] = self.default + cfg.action_scale * self.last_action
+        d.ctrl[self.act] = self.default + self.action_scale * self.last_action
         # Is the push on? Decided ONCE per control step, from the time this step starts.
         # So the delivered impulse is (number of "on" steps) * dt * force, not exactly the request.
         t = self.k * self.dt

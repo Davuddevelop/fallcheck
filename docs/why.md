@@ -14,7 +14,7 @@ runs it again. It lists every single change that makes it walk, the smoothest wa
   2 to 4 equal limbs every order of the limbs, both limb by limb and by joint type.
 - **Observations:** each term's sign, common scales, any two terms swapped, joint angles not measured from the stance.
 - **History** (only when `obs.yaml` has one): each term's steps in the other order, and term by term against step by step.
-- **Actions:** common scales.
+- **Actions:** common scales; when each joint has its own, all of them multiplied, or one number for all.
 - **Robot and simulator:** motor stiffness and damping, the joints' own damping, dry friction and inertia, the physics step, the
   control rate.
 

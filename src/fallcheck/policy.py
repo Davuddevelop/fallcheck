@@ -82,17 +82,29 @@ def load_policy(spec: str):
 
 def check_policy_sizes(policy, cfg: Config):
     """Fail early, in plain words, when the policy and the observation/action layout disagree."""
-    if policy.in_dim is not None and policy.in_dim != cfg.obs_dim:
+    in_dim, out_dim = getattr(policy, "in_dim", None), getattr(policy, "out_dim", None)     # None: only known by running it
+    if in_dim is not None and in_dim != cfg.obs_dim:
         hint = ""
-        if max(cfg.history, default=1) == 1 and cfg.obs_dim and policy.in_dim % cfg.obs_dim == 0:
-            n = policy.in_dim // cfg.obs_dim
+        if max(cfg.history, default=1) == 1 and cfg.obs_dim and in_dim % cfg.obs_dim == 0:
+            n = in_dim // cfg.obs_dim
             hint = f"\nThat is {n} times as many: the policy may take the last {n} steps of each term (history: {{steps: {n}}})."
         raise ValueError(
-            f"Size mismatch: the policy expects {policy.in_dim} inputs, but your observation layout builds "
+            f"Size mismatch: the policy expects {in_dim} inputs, but your observation layout builds "
             f"{cfg.obs_dim}:\n  {cfg.describe_obs()}\nCheck the observation list (terms, order, number of joints)." + hint)
-    if policy.out_dim is not None and policy.out_dim != cfg.n_actions:
-        raise ValueError(f"Size mismatch: the policy outputs {policy.out_dim} values, but action.joints lists "
+    if out_dim is not None and out_dim != cfg.n_actions:
+        raise ValueError(f"Size mismatch: the policy outputs {out_dim} values, but action.joints lists "
                          f"{cfg.n_actions} joints.")
+
+
+def dry_run(env, policy, cfg: Config, conditions, sim_seed: int):
+    """One call on a real observation: catches size problems for any policy kind, in plain words."""
+    obs = env.reset(conditions, sim_seed)
+    try:
+        out = np.asarray(policy(obs))
+    except Exception as e:
+        raise ValueError(f"The policy failed on a {obs.shape[0]}-value observation ({cfg.describe_obs()}): {e}") from e
+    if out.shape != (cfg.n_actions,):
+        raise ValueError(f"The policy returned shape {out.shape}, expected ({cfg.n_actions},): one value per joint.")
 
 
 def file_hash(path: str) -> str:

@@ -46,6 +46,14 @@ nothing crashes. This is one of the most common silent bugs in robot learning, s
 down in `obs.yaml`, checks the sizes, and refuses to run when they do not match
 (`policy.py: check_policy_sizes`, `config.py`).
 
+### The walking clock
+
+Some policies are also given the time within a step cycle. There are two forms, and the key you write picks one:
+
+- `{term: gait_phase, freq_hz: 1.4}`: **4 numbers**, cos and sin of two legs' clocks, half a cycle apart.
+- `{term: gait_phase, period: 0.6}`: **2 numbers**, sin and cos of one clock with a cycle of 0.6 s, as mjlab and
+  Unitree's `unitree_rl_mjlab` build it. Both are zero when the command says to stand.
+
 ### A history of past steps
 
 Some policies see not only the newest value of a term but its last few values. Say so on a term, or for all of them:
@@ -75,6 +83,14 @@ The policy outputs one number per joint. fallcheck turns each into a **target an
 
 ```
 target = default_angle + scale * action
+```
+
+`scale` is usually one number. Some training setups give every joint its own (mjlab does); then write one per joint,
+by name or as a list in the order of `action.joints`:
+
+```yaml
+action:
+  scale: {left_hip_pitch_joint: 0.55, left_hip_roll_joint: 0.35, ...}   # every joint in `joints`
 ```
 
 A small controller inside each motor (a **PD controller**) pulls the joint toward the target like a spring with damping:

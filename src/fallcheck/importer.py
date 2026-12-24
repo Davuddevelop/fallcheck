@@ -25,7 +25,8 @@ UNITREE_G1_29 = ([f"{side}_{part}_joint" for side in ("left", "right") for part 
                  + [f"waist_{axis}_joint" for axis in ("yaw", "roll", "pitch")]
                  + [f"{side}_{part}_joint" for side in ("left", "right") for part in _ARM])
 TERMS = {"base_ang_vel": "base_ang_vel", "base_lin_vel": "base_lin_vel", "projected_gravity": "projected_gravity",
-         "velocity_commands": "command", "joint_pos_rel": "joint_pos", "joint_vel_rel": "joint_vel", "last_action": "last_action"}
+         "velocity_commands": "command", "joint_pos_rel": "joint_pos", "joint_vel_rel": "joint_vel", "last_action": "last_action",
+         "gait_phase": "gait_phase"}
 
 
 class _Loader(yaml.SafeLoader):
@@ -63,12 +64,15 @@ def read_deploy(path: str, motor_order: list | None = None) -> dict:
     if len(actions) != 1 or "JointPosition" not in actions[0][0]:
         raise ValueError(f"Only one joint-position action is supported; this file has {[a for a, _ in actions]}.")
     act = actions[0][1]
-    scale = _one(act["scale"], "The action scale")
+    scale = np.atleast_1d(np.asarray(act["scale"], dtype=float))
+    if scale.size not in (1, len(joints)):
+        raise ValueError(f"The action scale lists {scale.size} numbers for {len(joints)} joints.")
+    scale = float(scale[0]) if np.allclose(scale, scale[0]) else [float(v) for v in scale]     # one, or one per joint
     offset = act.get("offset")
     if offset is not None and not np.allclose(np.asarray(offset, dtype=float), default, atol=1e-3):
         raise ValueError("The action offset is not the default stance, which fallcheck assumes it is.")
 
-    notes, terms, history, by_frame = [], [], [], False
+    notes, terms, history, by_frame, gait_period = [], [], [], False, None
     if order is UNITREE_G1_29:
         notes.append("29 joints: taken to be a Unitree G1, in its motor order. If yours is another robot, give --motor-order.")
     for name, spec in doc["observations"].items():
@@ -83,6 +87,11 @@ def read_deploy(path: str, motor_order: list | None = None) -> dict:
         if not 1 <= steps <= 100:
             raise ValueError(f"Observation '{name}' has history_length {spec['history_length']}; fallcheck takes 1 to 100.")
         history.append(steps)
+        if name == "gait_phase":                                        # 2 numbers: sin and cos of one clock
+            period = (spec.get("params") or {}).get("period")
+            if not period:
+                raise ValueError("Observation 'gait_phase' has no params.period, so its clock is unknown.")
+            gait_period = float(period)
         clip = spec.get("clip")
         if clip and min(abs(float(clip[0])), abs(float(clip[1]))) < 100:
             notes.append(f"'{name}' is clipped to {clip} in training; fallcheck does not clip.")
@@ -92,6 +101,7 @@ def read_deploy(path: str, motor_order: list | None = None) -> dict:
     if act.get("clip") and min(abs(float(v)) for pair in act["clip"] for v in pair) < 100:
         notes.append("Actions are clipped in training; fallcheck does not clip.")
     return {"joints": joints, "default": default, "kp": kp, "kd": kd, "scale": scale, "terms": terms, "history": history, "by_frame": by_frame,
+            "gait_period": gait_period,
             "rate_hz": 1.0 / float(doc["step_dt"]), "notes": notes}
 
 
@@ -141,6 +151,10 @@ def write_model(model: str, out: str, spec: dict, timestep: float) -> None:
             default.remove(child)
     for old in root.findall("actuator"):
         root.remove(old)
+    free = [j for j in spec["joints"] if j not in limits]
+    if free:                                           # some training setups set the limits in code, not in the model
+        spec["notes"].append(f"{len(free)} motors have no torque limit in this model (for example {free[0]}), so they are unlimited here: "
+                             "add the limits from your training config, or use a model that has them.")
     actuator = ET.SubElement(root, "actuator")
     for j in spec["joints"]:
         attrs = {"name": j, "joint": j, "kp": str(spec["kp"][j]), "kv": str(spec["kd"][j])}
@@ -192,11 +206,17 @@ def import_deploy(deploy: str, model: str, out_dir: str, command=(0.5, 0.0, 0.0)
              f"  init_height: {height + 0.01:.3f}", "", "observation:"]
     for (term, scale), steps in zip(spec["terms"], spec["history"]):
         extra = f", value: {[float(v) for v in command]}" if term == "command" else ""
+        extra += f", period: {spec['gait_period']:g}" if term == "gait_phase" else ""
         extra += f", history: {steps}" if steps > 1 else ""
         lines.append(f"  - {{term: {term}, scale: {scale:g}{extra}}}")
     if spec["by_frame"] and max(spec["history"]) > 1:
         lines += ["", "history:", "  by_frame: true          # all terms of one step together (use_gym_history)"]
-    lines += ["", "action:", f"  scale: {spec['scale']:g}", "  joints:                   # in the policy's order"]
+    lines += ["", "action:"]
+    if isinstance(spec["scale"], list):
+        lines += ["  scale:                    # one per joint"] + [f"    {j}: {s:g}" for j, s in zip(spec["joints"], spec["scale"])]
+    else:
+        lines += [f"  scale: {spec['scale']:g}"]
+    lines += ["  joints:                   # in the policy's order"]
     lines += [f"    {j}: {q:g}" for j, q in zip(spec["joints"], spec["default"])]
     lines += ["", "control:", f"  rate_hz: {spec['rate_hz']:g}", "push:", f"  window_s: {window:g}",
               "fall:", "  tilt_deg: 45.0", f"  min_height: {0.45 * height:.3f}"]
@@ -208,13 +228,16 @@ def import_deploy(deploy: str, model: str, out_dir: str, command=(0.5, 0.0, 0.0)
 def quiet_run(model: str, obs: str, policy: str, seconds: float = 6.0) -> dict:
     """The policy with nothing done to it. If it already falls, the wiring is wrong, not the policy."""
     from .config import load_config
-    from .policy import load_policy
+    from .policy import check_policy_sizes, dry_run, load_policy
     from .sampling import Conditions
     from .sim import Env
     cfg = load_config(obs)
     env = Env(model, cfg)
     pol = load_policy(policy)
-    o = env.reset(Conditions(0.0, 0.0, seconds, 0.0, 0.0, 0.8, 0.0), 0)
+    calm = Conditions(0.0, 0.0, seconds, 0.0, 0.0, 0.8, 0.0)
+    check_policy_sizes(pol, cfg)
+    dry_run(env, pol, cfg, calm, 0)
+    o = env.reset(calm, 0)
     start = env.data.qpos[:2].copy()
     fell = False
     for _ in range(int(round(seconds / env.dt))):

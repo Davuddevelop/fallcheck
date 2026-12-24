@@ -20,7 +20,7 @@ import yaml
 
 from .config import load_config
 from .memory import training_memory, unlike_training
-from .policy import load_policy
+from .policy import check_policy_sizes, dry_run, load_policy
 from .sampling import Conditions
 from .sim import Env
 
@@ -119,10 +119,15 @@ def _changes(doc: dict, model) -> list:
     out = []
     add = lambda kind, words, on_doc=None, on_model=None: out.append((kind, words, on_doc, on_model))
     joints = doc["action"]["joints"]
+    if isinstance(doc["action"]["scale"], list):           # one per joint: keep each with its joint when the order changes
+        doc = copy.deepcopy(doc)
+        doc["action"]["scale"] = dict(zip(joints, doc["action"]["scale"]))
 
     for order, name in _orders(model, list(joints)).items():
         def reorder(d, order=order):
             old = d["action"]["joints"]
+            if isinstance(d["action"]["scale"], list):
+                d["action"]["scale"] = dict(zip(old, d["action"]["scale"]))
             d["action"]["joints"] = {n: old[n] for n in order}
         add("joint order", f"list action.joints in this order instead, {name}: {', '.join(order)}", reorder)
 
@@ -153,10 +158,18 @@ def _changes(doc: dict, model) -> list:
                 d["history"] = {**(d.get("history") or {}), key: value}
             add("history layout", f"history: {key} {str(not past.get(key, False)).lower()}, that is {off if past.get(key) else on}", turn)
 
-    now = float(doc["action"]["scale"])
-    for s in SCALES:
-        if abs(s - now) > 1e-9:
-            add("action scale", f"action scale {now:g} -> {s:g}", lambda d, s=s: d["action"].update(scale=s))
+    now = doc["action"]["scale"]
+    if isinstance(now, dict) and len(set(now.values())) > 1:           # one per joint: all together, or one for all
+        for f in (0.25, 0.5, 2.0, 4.0):
+            add("action scale", f"every joint's action scale x {f:g}",
+                lambda d, f=f: d["action"].update(scale={j: float(v) * f for j, v in now.items()}))
+        for s in SCALES:
+            add("action scale", f"action scale {s:g} for every joint, not one per joint", lambda d, s=s: d["action"].update(scale=s))
+    else:
+        now = float(next(iter(now.values())) if isinstance(now, dict) else now)
+        for s in SCALES:
+            if abs(s - now) > 1e-9:
+                add("action scale", f"action scale {now:g} -> {s:g}", lambda d, s=s: d["action"].update(scale=s))
 
     driven = [a for a in range(model.nu)
               if mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, model.actuator_trnid[a, 0]) in joints]
@@ -195,6 +208,9 @@ def find_why(model_path: str, policy_path: str, obs: str, progress=None) -> dict
     with open(obs, encoding="utf-8") as f:
         doc = yaml.safe_load(f)
     model, policy = mujoco.MjModel.from_xml_path(model_path), load_policy(policy_path)
+    env, cfg = _build(doc, copy.deepcopy(model))           # a layout that does not fit the policy is said so, as `run` does
+    check_policy_sizes(policy, cfg)
+    dry_run(env, policy, cfg, CALM, 0)
     as_is = trial(doc, copy.deepcopy(model), policy)
     out = {"as_is": as_is, "tried": 0, "kinds": {}, "fixes": [], "memory": None}
     stored = training_memory(policy_path)

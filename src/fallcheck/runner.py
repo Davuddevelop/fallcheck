@@ -15,8 +15,8 @@ import onnxruntime
 from . import __version__
 from .effects import condition_effects
 from .config import Config, load_config
-from .policy import check_policy_sizes, file_hash, load_policy
-from .sampling import STREAM_POLICY, STREAM_SAMPLING, STREAM_SIM, derive_seed, sample_conditions
+from .policy import check_policy_sizes, dry_run, file_hash, load_policy
+from .sampling import STREAM_POLICY, STREAM_SAMPLING, STREAM_SIM, Conditions, derive_seed, sample_conditions
 from .sim import Env, run_episode
 from .stats import wilson_interval
 
@@ -81,7 +81,7 @@ def check(model: str, policy: str, obs: str, runs: int = 300, out_dir: str | Non
     pol = load_policy(policy)
     check_policy_sizes(pol, cfg)
     tasks = make_tasks(cfg, runs, {"sampling": seed_sampling, "sim": seed_sim, "policy": seed_policy})
-    _dry_run(env, pol, cfg, tasks[0])                       # catches size problems for any policy kind
+    dry_run(env, pol, cfg, Conditions(**tasks[0]["conditions"]), tasks[0]["seeds"]["sim"])   # size problems, for any policy kind
     effects = condition_effects(env, pol, cfg, tasks[0]["seeds"]["sim"])
     dead = [n for n, changed in effects.items() if not changed]
     if dead:
@@ -116,17 +116,6 @@ def check(model: str, policy: str, obs: str, runs: int = 300, out_dir: str | Non
         from .report import write_reports
         result.files = [os.path.join(out_dir, "runs.jsonl")] + write_reports(out_dir, result, render=render)
     return result
-
-
-def _dry_run(env, pol, cfg, task):
-    from .sampling import Conditions
-    obs = env.reset(Conditions(**task["conditions"]), task["seeds"]["sim"])
-    try:
-        out = np.asarray(pol(obs))
-    except Exception as e:
-        raise ValueError(f"The policy failed on a {obs.shape[0]}-value observation ({cfg.describe_obs()}): {e}") from e
-    if out.shape != (cfg.n_actions,):
-        raise ValueError(f"The policy returned shape {out.shape}, expected ({cfg.n_actions},): one value per joint.")
 
 
 def _progress(show, done, total, results):
