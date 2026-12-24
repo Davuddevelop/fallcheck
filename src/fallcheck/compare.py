@@ -28,6 +28,9 @@ def compare(path_a: str, path_b: str) -> dict:
     if cfg_a.get("control") != cfg_b.get("control"):          # a policy may really run at another rate: say it, loudly
         warnings.append(f"the control settings differ ({cfg_a.get('control')} against {cfg_b.get('control')}). Unless each policy "
                         "was trained at its own rate, this comparison is not fair.")
+    if cfg_a.get("delay") != cfg_b.get("delay"):
+        warnings.append(f"the delay settings differ ({cfg_a.get('delay') or 'none'} against {cfg_b.get('delay') or 'none'}). "
+                        "The difference in falls includes what the delay does.")
     fa, fb = [r["fell"] for r in runs_a], [r["fell"] for r in runs_b]
     n = len(fa)
     both = sum(a and b for a, b in zip(fa, fb))

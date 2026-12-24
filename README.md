@@ -177,7 +177,7 @@ fallcheck records both numbers for every run and groups its tables by the reques
 
 - **It does not prove a robot or a policy is safe.** It measures how often a robot falls inside the box you declare. Zero falls in 300 runs means "probably below about 1%", not "zero" (fallcheck prints this for you).
 - **It does not search for rare failures.** Sampling is uniform on purpose, because that is what makes "falls ÷ runs" a fair rate. A failure that happens once in ten thousand cases will usually not show up in 300 runs.
-- **A simulator is not the real robot.** Real motors, floors, sensors, delays and wear are not modelled.
+- **A simulator is not the real robot.** Real motors, floors, sensors and wear are not modelled; delay only if you ask for a fixed one (`delay:`, [docs/how-it-works.md](docs/how-it-works.md#delay)).
 - The interval covers sampling luck only. It does not cover a wrong model or a wrong fall rule.
 - The example policies were trained in the same box they are tested in, and training is luck-sensitive: of three policies trained the same way, two were no better than doing nothing ([docs/example-results.md](docs/example-results.md)).
 

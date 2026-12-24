@@ -192,6 +192,10 @@ def _box_rows(meta: dict):
     f = c["fall"]
     yield "Counts as a fall", f"tilt over {f['tilt_deg']:g} deg, or base below {f['min_height']:g} m, for {f['grace_s']:g} s"
     yield "Episode", f"{c['episode']['duration_s']:g} s at {c['control']['rate_hz']:g} Hz"
+    if c.get("delay"):
+        late, ms = c["delay"], 1000 / c["control"]["rate_hz"]
+        names = {"observation_steps": "sensor readings", "action_steps": "actions"}
+        yield "Delay", ", ".join(f"{names[k]} {v * ms:g} ms late ({v} control step{'s' if v > 1 else ''})" for k, v in late.items())
 
 
 def markdown(meta: dict, s: dict, gif) -> str:

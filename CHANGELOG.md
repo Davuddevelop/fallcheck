@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Delays.** `delay: {observation_steps: 1, action_steps: 1}` delays what the policy sees and what the motors get, in whole control steps; `why` tries it.
 - `fallcheck import policy.onnx --model robot.xml` reads the joint order, stance, gains and action scale that mjlab writes inside the file, and prints what the file does not say.
 - **Observation history.** A term can carry its last steps (`history: {steps: 5}`), oldest or newest first, term by term or frame by frame. `import` reads it from `deploy.yaml`.
 - `action.scale` can be one number per joint. `gait_phase` can be a 2-number clock (`period:`) as well as the 4-number one (`freq_hz:`). `why` and `import` handle both, and say in plain words when a policy's size does not fit the layout.

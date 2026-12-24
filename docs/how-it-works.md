@@ -110,6 +110,23 @@ The policy does not act every physics tick:
 During one control step the policy's target is held constant. This is how real robots work too (the policy runs on a
 computer at a fixed rate, motors run faster). Code: `sim.py: Env.step`.
 
+### Delay
+
+A real robot's sensor readings arrive late, and its motors follow late. None of this is simulated unless you ask:
+
+```yaml
+delay: {observation_steps: 1, action_steps: 1}   # whole control steps: 1 step = 20 ms at 50 Hz
+```
+
+- `observation_steps`: the velocities, gravity direction and joint readings are that many steps old. The policy's own
+  last action, the command and the walking clock are not measured, so they stay current. With a history, each past step
+  is what the policy saw then.
+- `action_steps`: the motors get each action that many steps late. Until the first one arrives they hold the default
+  stance. `last_action` is still what the policy just said.
+
+The delay is the same at every step and in every run. Real delays vary and can be a fraction of a step; that is not
+modelled. To see what a delay does to your policy, run it with and without and use `fallcheck compare` on the two.
+
 > **Check yourself:** 100 Hz control with a 2 ms physics step: how many physics steps per control step?
 
 ## 5. Impulse and momentum (the physics you need)
@@ -268,7 +285,7 @@ different conditions, because then the pairing would be meaningless.
   words like "safe" or "verified".
 - It does **not search** for rare failures. A failure that happens 1 time in 10,000 will usually be missed by 300 runs
   (and by the interval, which is about luck, not about unseen corners).
-- It is **simulation**. Real motors, real floors, sensor noise, delays and wear are not in here.
+- It is **simulation**. Real motors, real floors, sensor noise, delays (other than a fixed one you ask for) and wear are not in here.
 - A fall is defined by *your* rule (tilt, height, grace). A different rule, a different answer.
 - "Floor friction" sets the sliding friction of every part of the robot that can touch the floor (feet, but also shins) to the sampled value.
   MuJoCo would otherwise use the larger of the two contacting surfaces' values, or the higher-priority one's, and a grippy foot would hide the condition.

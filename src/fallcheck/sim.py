@@ -15,6 +15,9 @@ from .policy import check_finite
 from .sampling import Conditions
 
 GRAVITY_DIR = np.array([0.0, 0.0, -1.0])
+# Terms read from the robot's sensors, so an observation delay makes them late. The policy's own last action, its
+# command and its clock are not measured, and are always current.
+SENSED = ("base_lin_vel", "base_ang_vel", "projected_gravity", "joint_pos", "joint_vel")
 # MuJoCo's warnings for a simulation that has blown up. It then RESETS the robot by itself and carries on, so without
 # looking at these a blown-up run ends standing in its start pose and would be counted as "did not fall".
 BLOWN = (mujoco.mjtWarning.mjWARN_BADQPOS, mujoco.mjtWarning.mjWARN_BADQVEL, mujoco.mjtWarning.mjWARN_BADQACC,
@@ -170,6 +173,9 @@ class Env:
         self.push_force = c.push_impulse / cfg.push_window_s   # N, so force * window = requested impulse
         self.delivered = 0.0
         self.phase = self._first_phase()
+        # Delays: earlier true readings, and actions not yet applied. Before the start, the first reading and no action.
+        self._sensed = deque([self._frame()] * cfg.obs_delay, maxlen=cfg.obs_delay)
+        self._pending = deque([np.zeros(cfg.n_actions)] * cfg.action_delay)
         # Earlier steps, for policies that see a history. At the start every one of them is the first observation.
         keep = max(self.cfg.history, default=1) - 1
         self._past = deque([self._frame()] * keep, maxlen=keep)
@@ -200,7 +206,7 @@ class Env:
     def observe(self) -> np.ndarray:
         """What the policy gets now: each term's newest value, with the earlier steps it asks for (see config.HISTORY)."""
         cfg = self.cfg
-        now = self._frame()
+        now = self._seen(self._frame())
         if not self._past.maxlen:
             return np.concatenate(now).astype(np.float32)
         steps = [*self._past, now]                          # oldest first
@@ -211,6 +217,12 @@ class Env:
         if cfg.by_frame:
             return np.concatenate([part for frame in zip(*order) for part in frame]).astype(np.float32)
         return np.concatenate([part for mine in order for part in mine]).astype(np.float32)
+
+    def _seen(self, now: list) -> list:
+        """The step's observation as the policy gets it: the sensor terms from `delay.observation_steps` ago."""
+        if not self._sensed:
+            return now
+        return [old if name in SENSED else new for (name, _), old, new in zip(self.cfg.obs_terms, self._sensed[0], now)]
 
     def _frame(self) -> list:
         """One step's observation, term by term, scaled."""
@@ -242,10 +254,16 @@ class Env:
 
     def step(self, action: np.ndarray) -> np.ndarray:
         d, cfg = self.data, self.cfg
-        if self._past.maxlen:                               # remember what the policy saw before this action
-            self._past.append(self._frame())
+        if self._past.maxlen or self._sensed.maxlen:        # remember this step before the action changes anything
+            true = self._frame()
+            if self._past.maxlen:
+                self._past.append(self._seen(true))
+            if self._sensed.maxlen:
+                self._sensed.append(true)
         self.last_action = np.asarray(action, dtype=np.float64)
-        d.ctrl[self.act] = self.default + self.action_scale * self.last_action
+        self._pending.append(self.last_action)
+        applied = self._pending.popleft()                   # the action from `delay.action_steps` ago
+        d.ctrl[self.act] = self.default + self.action_scale * applied
         # Is the push on? Decided ONCE per control step, from the time this step starts.
         # So the delivered impulse is (number of "on" steps) * dt * force, not exactly the request.
         t = self.k * self.dt

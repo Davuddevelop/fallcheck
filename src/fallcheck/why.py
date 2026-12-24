@@ -27,7 +27,7 @@ from .sim import Env
 SECONDS, SEEDS = 5.0, 3
 SCALES = (0.05, 0.1, 0.2, 0.25, 0.5, 1.0, 2.0)               # the values training code commonly uses
 CALM = Conditions(0.0, 0.0, 1e9, 0.0, 0.0, 0.8, 0.0)         # flat ground, no push
-NOT_TRIED = ("another number of past steps in the observation, delays, a joint-velocity or action filter, a different sensor frame, "
+NOT_TRIED = ("another number of past steps in the observation, delays longer than one step or uneven ones, a joint-velocity or action filter, a different sensor frame, "
              "contact and friction details, two mistakes far apart in kind, and the policy itself")
 
 
@@ -158,6 +158,15 @@ def _changes(doc: dict, model) -> list:
             def turn(d, key=key, value=not past.get(key, False)):
                 d["history"] = {**(d.get("history") or {}), key: value}
             add("history layout", f"history: {key} {str(not past.get(key, False)).lower()}, that is {off if past.get(key) else on}", turn)
+
+    late = doc.get("delay") or {}
+    ms = 1000 / float((doc.get("control") or {}).get("rate_hz", 50.0))
+    for key, what in (("observation_steps", "sensor readings reach the policy"), ("action_steps", "actions reach the motors")):
+        have = late.get(key, 0)
+        def delay(d, key=key, value=0 if have else 1):
+            d["delay"] = {**(d.get("delay") or {}), key: value}
+        add("delay", f"delay.{key} {have} -> 0: no delay before {what}" if have else
+            f"delay.{key} 0 -> 1: {what} one control step ({ms:g} ms) late", delay)
 
     now = doc["action"]["scale"]
     if isinstance(now, dict) and len(set(now.values())) > 1:           # one per joint: all together, or one for all

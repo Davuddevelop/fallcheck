@@ -28,6 +28,12 @@ OPTIONAL = (("robot", "keyframe"), ("push", "body"), ("fall", "body"))
 HISTORY = {"steps": 1, "newest_first": False, "by_frame": False}
 MAX_HISTORY = 100
 
+# A fixed delay in whole control steps (20 ms each at 50 Hz), none unless asked for:
+#     delay: {observation_steps: 1, action_steps: 1}
+# observation_steps: the sensor readings the policy gets are that old. action_steps: the motors follow each action that late.
+DELAY = {"observation_steps": 0, "action_steps": 0}
+MAX_DELAY = 100
+
 # The conditions the test box varies, in a fixed order (the order is part of the sampling seed logic).
 CONDITIONS = ("push_impulse", "push_yaw_deg", "push_time", "slope_deg",
               "payload_kg", "friction", "motor_weakness_pct")
@@ -82,6 +88,8 @@ class Config:
     history: list = field(default_factory=list)     # for each term, how many steps of it the policy sees (1 = only the newest)
     newest_first: bool = False                      # order of the steps in the observation
     by_frame: bool = False                          # all terms of one step together, instead of all steps of one term
+    obs_delay: int = 0                              # control steps by which the sensor readings are late
+    action_delay: int = 0                           # control steps by which the motors follow an action late
     resolved: dict = field(repr=False, default_factory=dict)   # the full merged settings
     hash: str = ""                                              # short fingerprint of `resolved`
 
@@ -196,7 +204,7 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
     for key in REQUIRED:
         if key not in raw:
             raise ValueError(f"{path}: missing required section '{key}'")
-    user = {k: v for k, v in raw.items() if k not in REQUIRED and k != "history"}
+    user = {k: v for k, v in raw.items() if k not in REQUIRED and k not in ("history", "delay")}
     cfg = _merge(DEFAULTS, user)
     past = raw.get("history") or {}
     if not isinstance(past, dict):
@@ -206,6 +214,14 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
     for key in ("newest_first", "by_frame"):
         if not isinstance(past[key], bool):
             raise ValueError(f"{path}: history.{key} must be true or false")
+
+    late = raw.get("delay") or {}
+    if not isinstance(late, dict):
+        raise ValueError(f"{path}: 'delay' is written as  delay: {{observation_steps: 1, action_steps: 1}}")
+    late = _merge(DELAY, late, "delay.")
+    for key, v in late.items():
+        if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v <= MAX_DELAY:
+            raise ValueError(f"{path}: delay.{key} must be a whole number of control steps from 0 to {MAX_DELAY}, got {v!r}")
 
     # --- observation layout ---
     terms, command, lin_vel_site, ang_vel_site = [], [], "", ""
@@ -322,9 +338,12 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
     order = {k: True for k, v in (("newest_first", newest_first), ("by_frame", by_frame)) if v}
     if order:                                       # left out when unused, so the fingerprint stays as it was
         resolved["history"] = order
+    if any(late.values()):
+        resolved["delay"] = {k: v for k, v in late.items() if v}
     digest = hashlib.sha256(json.dumps(resolved, sort_keys=True).encode()).hexdigest()[:12]
     return Config(
         base_body=cfg["robot"]["base_body"], init_height=float(cfg["robot"]["init_height"]),
+        obs_delay=late["observation_steps"], action_delay=late["action_steps"],
         obs_terms=terms, history=history, newest_first=newest_first, by_frame=by_frame, command=command, lin_vel_site=lin_vel_site, ang_vel_site=ang_vel_site, term_joints=term_joints,
         gait_freq_hz=gait_freq, gait_period_s=gait_period, keyframe=cfg["robot"]["keyframe"], push_body=cfg["push"]["body"], fall_body=cfg["fall"]["body"], joint_names=list(joints), default_pos=[float(v) for v in joints.values()],
         action_scale=scale, rate_hz=float(cfg["control"]["rate_hz"]),

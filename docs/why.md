@@ -14,6 +14,7 @@ runs it again. It lists every single change that makes it walk, the smoothest wa
   2 to 4 equal limbs every order of the limbs, both limb by limb and by joint type.
 - **Observations:** each term's sign, common scales, any two terms swapped, joint angles not measured from the stance.
 - **History** (only when `obs.yaml` has one): each term's steps in the other order, and term by term against step by step.
+- **Delay:** sensor readings, or actions, one control step late; or a delay your `obs.yaml` asks for, removed.
 - **Actions:** common scales; when each joint has its own, all of them multiplied, or one number for all.
 - **Robot and simulator:** motor stiffness and damping, the joints' own damping, dry friction and inertia, the physics step, the
   control rate.
@@ -58,7 +59,7 @@ a clip, a spread and an average. No robot model is needed. Both files must carry
 
 ## What it does not try
 
-Another number of past steps than your `obs.yaml` says (the size would not fit the policy), delays, filters, a sensor in another frame, contact details, joints in one order
+Another number of past steps than your `obs.yaml` says (the size would not fit the policy), delays longer than one step or uneven ones, filters, a sensor in another frame, contact details, joints in one order
 for the observation and another for the action, or two mistakes at once. It also cannot tell you that the policy itself
 is bad. When no single change helps, it says so.
 
