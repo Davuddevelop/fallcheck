@@ -74,6 +74,8 @@ If your training wrote a `params/deploy.yaml` (unitree_rl_lab, mjlab), you do no
 fallcheck import deploy.yaml --model go2.xml --policy policy.onnx
 ```
 
+A policy exported by mjlab carries its setup inside the `.onnx`, so `fallcheck import policy.onnx --model g1.xml` works without the yaml ([what it cannot know](docs/exporting-your-policy.md#if-mjlab-exported-it-the-setup-is-inside-the-file)).
+
 It says what it could not express, and runs the policy once with no push so a wiring mistake shows before any fall rate does.
 
 ### A Unitree Go2 with a load

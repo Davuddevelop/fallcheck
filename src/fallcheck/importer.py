@@ -1,5 +1,6 @@
-# `fallcheck import deploy.yaml`: turn the file a Unitree-style controller reads (written by unitree_rl_lab and
-# mjlab) into an obs.yaml and a copy of the robot model with that policy's motor gains.
+# `fallcheck import deploy.yaml` or `fallcheck import policy.onnx`: turn what training wrote down into an obs.yaml and a
+# copy of the robot model with that policy's motor gains. Two sources: the deploy.yaml a Unitree-style controller reads
+# (unitree_rl_lab, unitree_rl_mjlab), or the notes mjlab stores inside the .onnx file itself (see read_onnx).
 #
 # How those files store joints (unitree_rl_lab, utils/export_deploy_cfg.py):
 #   joint_ids_map[i]    the motor number of the policy's joint i
@@ -127,6 +128,84 @@ def _read_deploy(path: str, motor_order: list | None) -> dict:
             "rate_hz": 1.0 / float(doc["step_dt"]), "notes": notes}
 
 
+# The names mjlab gives its observation terms in the .onnx file, and fallcheck's for the same thing.
+MJLAB_TERMS = {"base_lin_vel": "base_lin_vel", "base_ang_vel": "base_ang_vel", "projected_gravity": "projected_gravity",
+               "command": "command", "joint_pos": "joint_pos", "joint_vel": "joint_vel", "actions": "last_action",
+               "phase": "gait_phase"}
+MJLAB_KEYS = ("joint_names", "joint_stiffness", "joint_damping", "default_joint_pos", "observation_names", "action_scale")
+
+
+def _numbers(text: str) -> list:
+    """mjlab writes lists as `1.000,2.000`, and a list inside a list as `1.000;2.000`: one entry per comma."""
+    return [[float(v) for v in part.split(";")] for part in text.split(",")]
+
+
+def read_onnx(path: str, rate_hz: float | None = None, gait_period: float | None = None) -> dict:
+    """The setup mjlab stores inside an exported .onnx (mjlab: rl/exporter_utils.py). Its lists are in the order of
+    `joint_names`, which is the order of the policy's outputs. Whatever the file does not say is put in `notes`."""
+    import onnxruntime as ort
+    meta = ort.InferenceSession(path, providers=["CPUExecutionProvider"]).get_modelmeta().custom_metadata_map
+    missing = [k for k in MJLAB_KEYS if k not in meta]
+    if missing:
+        raise ValueError(f"{path} does not carry the setup it was trained with (missing: {', '.join(missing)}). mjlab writes it "
+                         "into the files it exports. Use the deploy.yaml from the training run, or `fallcheck inspect`.")
+    joints = meta["joint_names"].split(",")
+
+    def per_joint(key: str, single: bool = False) -> list:
+        values = [v for entry in _numbers(meta[key]) for v in entry]
+        if len(values) != len(joints) and not (single and len(values) == 1):
+            raise ValueError(f"{key} has {len(values)} numbers for {len(joints)} joints in joint_names, so which joint each "
+                             "belongs to is unknown (a policy that drives only some joints is not supported).")
+        return values
+
+    scale = per_joint("action_scale", single=True)
+    scale = scale[0] if len(set(scale)) == 1 else scale
+    default = per_joint("default_joint_pos")
+    kp, kd = dict(zip(joints, per_joint("joint_stiffness"))), dict(zip(joints, per_joint("joint_damping")))
+
+    names = meta["observation_names"].split(",")
+    unknown = [n for n in names if n not in MJLAB_TERMS]
+    if unknown:
+        raise ValueError(f"Observation '{unknown[0]}' is not one fallcheck can build. It knows: {', '.join(MJLAB_TERMS)}.")
+    if "command" in names and meta.get("command_names", "twist") != "twist":
+        raise ValueError(f"The command here is '{meta['command_names']}', not a velocity command ('twist'); fallcheck cannot build it.")
+
+    def per_term(key: str) -> list | None:
+        if key not in meta:
+            return None
+        parts = meta[key].split(",")
+        if len(parts) != len(names):
+            raise ValueError(f"{key} has {len(parts)} entries for {len(names)} observation terms.")
+        return [p.split(";") for p in parts]
+
+    notes = ["The file rounds every number to 3 decimals.",
+             "The file does not say the action offset: taken to be the default stance (mjlab's use_default_offset).",
+             "The file does not say the motors' torque limits or armature: the ones in the model you gave are used."]
+    scales, history = per_term("observation_terms_scale"), per_term("observation_terms_history_length")
+    if scales is None:
+        notes.append("The file does not say the observation scales: 1 is used for every term. Check them against your training config.")
+    if history is None:
+        notes.append("The file does not say whether past steps are stacked: none are. If your policy takes a history, add history: to obs.yaml.")
+    terms, steps = [], []
+    for i, name in enumerate(names):
+        value = _one([float(v) for v in scales[i]], f"The scale of '{name}'") if scales else 1.0
+        terms.append((MJLAB_TERMS[name], value))
+        steps.append(max(1, int(float(history[i][0]))) if history else 1)      # mjlab writes 0 for "newest only"
+    for name, clip in zip(names, per_term("observation_terms_clip") or []):
+        if min(abs(float(v)) for v in clip) < 100:
+            notes.append(f"'{name}' is clipped in training; fallcheck does not clip.")
+    if "phase" in names and not gait_period:
+        raise ValueError("The policy reads a walking clock ('phase') and the file does not say its period. Give it from your "
+                         "training config, for example  --gait-period 0.6")
+    if gait_period and "phase" not in names:
+        raise ValueError("--gait-period was given, but this policy reads no walking clock.")
+    if rate_hz is None:
+        rate_hz = 50.0
+        notes.append("The file does not say the control rate: 50 Hz is used (mjlab's velocity tasks). Change it with --rate.")
+    return {"joints": joints, "default": default, "kp": kp, "kd": kd, "scale": scale, "terms": terms, "history": steps,
+            "by_frame": False, "gait_period": gait_period, "rate_hz": float(rate_hz), "notes": notes}
+
+
 def write_model(model: str, out: str, spec: dict, timestep: float) -> None:
     """The robot's own .xml with position motors at the policy's gains; force limits are the model's own."""
     import mujoco
@@ -177,6 +256,10 @@ def write_model(model: str, out: str, spec: dict, timestep: float) -> None:
     if free:                                           # some training setups set the limits in code, not in the model
         spec["notes"].append(f"{len(free)} motors have no torque limit in this model (for example {free[0]}), so they are unlimited here: "
                              "add the limits from your training config, or use a model that has them.")
+    bare = [j for j in spec["joints"] if original.dof_armature[original.joint(j).dofadr[0]] == 0]
+    if bare:                                           # the rotor's inertia: stiff gains often blow up without it
+        spec["notes"].append(f"{len(bare)} driven joints have no armature (motor inertia) in this model, so the simulation may be "
+                             "unstable: add it from your training config, or use a model that has it.")
     actuator = ET.SubElement(root, "actuator")
     for j in spec["joints"]:
         attrs = {"name": j, "joint": j, "kp": str(spec["kp"][j]), "kv": str(spec["kd"][j])}
@@ -214,7 +297,30 @@ def _stance(model: str, spec: dict) -> tuple[str, float | None]:
 def import_deploy(deploy: str, model: str, out_dir: str, command=(0.5, 0.0, 0.0), timestep: float = 0.005,
                   motor_order: list | None = None) -> dict:
     """Writes out_dir/model.xml and out_dir/obs.yaml. Returns their paths and notes to read."""
-    spec = read_deploy(deploy, motor_order)
+    return _write(read_deploy(deploy, motor_order), deploy, model, out_dir, command, timestep)
+
+
+def import_onnx(policy: str, model: str, out_dir: str, command=(0.5, 0.0, 0.0), timestep: float = 0.005,
+                rate_hz: float | None = None, gait_period: float | None = None) -> dict:
+    """The same, from the setup stored inside the policy's .onnx file."""
+    spec = read_onnx(policy, rate_hz, gait_period)
+    if timestep == 0.005:
+        spec["notes"].append("The file does not say the physics step: 0.005 s is used. Change it with --timestep.")
+    return _write(spec, policy, model, out_dir, command, timestep)
+
+
+def _imu_site(model: str, base: str) -> str:
+    """The site on the trunk where mjlab's robots carry their IMU, if the model has one."""
+    import mujoco
+    m = mujoco.MjModel.from_xml_path(model)
+    for name in ("imu_in_pelvis", "imu"):
+        i = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_SITE, name)
+        if i >= 0 and mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_BODY, m.site_bodyid[i]) == base:
+            return name
+    return ""
+
+
+def _write(spec: dict, source: str, model: str, out_dir: str, command, timestep: float) -> dict:
     if os.path.exists(out_dir) and not os.path.isdir(out_dir):
         raise ValueError(f"--out {out_dir} is a file; choose a folder name.")
     os.makedirs(out_dir, exist_ok=True)
@@ -225,12 +331,19 @@ def import_deploy(deploy: str, model: str, out_dir: str, command=(0.5, 0.0, 0.0)
         height = 0.4
         spec["notes"].append("No ball-shaped feet found, so the starting height is a guess of 0.4 m: check robot.init_height.")
     window = max(1, round(0.05 * spec["rate_hz"])) / spec["rate_hz"]
-    lines = [f"# Written by `fallcheck import` from {os.path.basename(deploy)}. The test box and the fall rule are fallcheck's",
+    site = ""
+    if source.lower().endswith(".onnx") and any(t == "base_lin_vel" for t, _ in spec["terms"]):
+        site = _imu_site(xml, base)         # mjlab measures this at the IMU, not at the trunk's origin
+        spec["notes"].append(f"base_lin_vel is measured at the model's site '{site}': check that this is where training had its IMU."
+                             if site else "base_lin_vel is measured at the trunk's origin: the model has no IMU site. "
+                             "If training measured it at an IMU, add site: to that term.")
+    lines = [f"# Written by `fallcheck import` from {os.path.basename(source)}. The test box and the fall rule are fallcheck's",
              "# defaults: change them to what matters for your robot.", "robot:", f"  base_body: {base}",
              f"  init_height: {height + 0.01:.3f}", "", "observation:"]
     for (term, scale), steps in zip(spec["terms"], spec["history"]):
         extra = f", value: {[float(v) for v in command]}" if term == "command" else ""
         extra += f", period: {spec['gait_period']:g}" if term == "gait_phase" else ""
+        extra += f", site: {site}" if site and term == "base_lin_vel" else ""
         extra += f", history: {steps}" if steps > 1 else ""
         lines.append(f"  - {{term: {term}, scale: {scale:g}{extra}}}")
     if spec["by_frame"] and max(spec["history"]) > 1:

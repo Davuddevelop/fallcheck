@@ -35,6 +35,24 @@ The example's network is **untrained**; it only demonstrates the steps. Run it w
 `torch.jit.load` were not available at all, while ONNX export and onnxruntime worked. fallcheck still accepts
 TorchScript `.pt` files if your PyTorch can load them, and says so clearly if it cannot.
 
+## If mjlab exported it: the setup is inside the file
+
+mjlab stores joint names, default stance, motor gains, action scale and the list of observation terms in the `.onnx`.
+fallcheck can start from that, with no other file:
+
+```
+fallcheck import policy.onnx --model g1.xml
+```
+
+It writes `obs.yaml` and a model with those gains, runs the policy once with no push, and **prints a note for everything
+the file does not say**. Read the notes. Depending on the mjlab version the file may not carry the observation scales or
+the history length (1 and none are used); it never carries the control rate (`--rate`, default 50 Hz), the physics
+step (`--timestep`), the period of a walking clock (`--gait-period`, required if the policy has one) or the motors' torque
+limits and armature, which come from the model you give. mjlab's own `g1.xml` has no torque limits, so use a model that
+has them (Unitree's `g1_29dof.xml` from `unitree_mujoco`, for example). Numbers in the file are rounded to 3 decimals. A policy that drives
+only some joints, or reads anything else (height scans, motion references), is refused. mjlab's `g1.xml` has no armature
+(motor inertia) either; on the one mjlab G1 policy we tried, that model blew up in the first 0.03 s while Unitree's did not.
+
 ## Check the export before you trust it
 
 Feed the same observation to your original model and to the exported file; the outputs must agree.

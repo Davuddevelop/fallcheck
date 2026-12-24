@@ -69,14 +69,17 @@ def main(argv=None):
     n.add_argument("second", help="the network that receives them")
     n.add_argument("--at", type=int, required=True, help="the second network's input number where they go in, counting from 0")
 
-    m = sub.add_parser("import", help="build obs.yaml and the model from a deploy.yaml (unitree_rl_lab, mjlab)")
-    m.add_argument("deploy", help="params/deploy.yaml from the training run")
+    m = sub.add_parser("import", help="build obs.yaml and the model from a deploy.yaml, or from an .onnx exported by mjlab")
+    m.add_argument("deploy", metavar="deploy.yaml|policy.onnx",
+                   help="params/deploy.yaml from the training run, or an .onnx that carries its own setup")
     m.add_argument("--model", required=True, help="the robot's own MuJoCo .xml, for example go2.xml")
     m.add_argument("--policy", help=".onnx: run it once with nothing done to it, to check the wiring")
     m.add_argument("--out", default="fallcheck_import")
     m.add_argument("--command", nargs=3, type=float, default=(0.5, 0.0, 0.0), metavar=("VX", "VY", "TURN"))
     m.add_argument("--timestep", type=float, default=0.005, help="physics step used in training, seconds")
     m.add_argument("--motor-order", help="joint names in motor order, comma separated (Unitree quadrupeds are known)")
+    m.add_argument("--rate", type=float, help="from an .onnx only: control steps per second (the file does not say; default 50)")
+    m.add_argument("--gait-period", type=float, help="from an .onnx only: seconds per step cycle, if the policy reads a clock")
 
     k = sub.add_parser("record", help="check a runs.jsonl against the record format; --share writes a copy safe to send")
     k.add_argument("runs_file")
@@ -116,9 +119,17 @@ def _chain(a) -> int:
 
 
 def _import(a) -> int:
-    from .importer import import_deploy, quiet_run
+    from .importer import import_deploy, import_onnx, quiet_run
     order = [j.strip() for j in a.motor_order.split(",")] if a.motor_order else None
-    r = import_deploy(a.deploy, a.model, a.out, command=a.command, timestep=a.timestep, motor_order=order)
+    if a.deploy.lower().endswith(".onnx"):
+        if order:
+            raise ValueError("--motor-order is for a deploy.yaml: an .onnx names its joints itself.")
+        a.policy = a.policy or a.deploy
+        r = import_onnx(a.deploy, a.model, a.out, command=a.command, timestep=a.timestep, rate_hz=a.rate, gait_period=a.gait_period)
+    else:
+        if a.rate is not None or a.gait_period is not None:
+            raise ValueError("--rate and --gait-period are for an .onnx: a deploy.yaml says both itself.")
+        r = import_deploy(a.deploy, a.model, a.out, command=a.command, timestep=a.timestep, motor_order=order)
     print(f"Wrote: {r['obs']}, {r['model']}")
     paths = f"--model {quote(r['model'])} --policy {quote(a.policy or 'your.onnx')} --obs {quote(r['obs'])}"
     for note in r["notes"]:
