@@ -228,7 +228,7 @@ def _compare(a) -> int:
             f.write(text + "\n")
     if a.html:
         from .compare_page import write_compare_page
-        print(f"\nPage: {write_compare_page(a.runs_a, a.runs_b, a.html, render=not a.no_render, names=names or ("A", "B"))}")
+        print(f"\nPage: {write_compare_page(a.runs_a, a.runs_b, a.html, render=not a.no_render, names=names or ('A', 'B'))}")
     return 0
 
 
