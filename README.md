@@ -85,6 +85,8 @@ It says what it could not express, and runs the policy once with no push so a wi
 
 `python examples/g1/run.py` runs a third-party Unitree G1 walking policy: [docs/g1-example.md](docs/g1-example.md).
 
+`bash examples/unitree_g1/setup.sh` downloads Unitree's own G1 walking policy (29 joints, the last 5 steps of every input) and prints the two commands that import and test it.
+
 ### A policy fallcheck did not train
 
 `python examples/playground_go1/run.py` downloads a Go1 walking policy made by a third party (MuJoCo Playground, trained with JAX/Brax, MIT licence, by "happynood" on Hugging Face; the files are fetched at a fixed revision and checksummed, not copied here) and runs it through fallcheck.
@@ -110,7 +112,7 @@ print(result.falls, result.n, result.interval)
 
 - **Model:** a MuJoCo `.xml` with a floating base (a free joint), a plane for the floor, and one actuator per controlled joint.
 - **Policy:** an ONNX file (recommended), a TorchScript `.pt`, or a Python function `module:function`. How to export yours, and the mistakes that run without any error: [docs/exporting-your-policy.md](docs/exporting-your-policy.md).
-- **What the policy can see:** `base_lin_vel` (optionally measured at a named site, like an IMU), `base_ang_vel`, `projected_gravity`, `joint_pos`, `joint_vel`, `last_action`, `gait_phase` (a walking clock), joints the policy reads but does not drive (`joints:` on `joint_pos` and `joint_vel`), and a constant `command` (for example `{term: command, value: [0.0, 0.0, 0.0]}`, a velocity command of zero meaning "stand still"). If yours needs something else (a height scan, a history of past steps), [open an issue](.github/ISSUE_TEMPLATE/new_robot_support.md). The `command` and `base_lin_vel` terms have been checked against one third-party policy (above).
+- **What the policy can see:** `base_lin_vel` (optionally measured at a named site, like an IMU), `base_ang_vel`, `projected_gravity`, `joint_pos`, `joint_vel`, `last_action`, `gait_phase` (a walking clock), joints the policy reads but does not drive (`joints:` on `joint_pos` and `joint_vel`), and a constant `command` (for example `{term: command, value: [0.0, 0.0, 0.0]}`, a velocity command of zero meaning "stand still"). Terms can carry a history of past steps (`history: {steps: 5}`, [how it is laid out](docs/how-it-works.md#a-history-of-past-steps)). If yours needs something else (a height scan), [open an issue](.github/ISSUE_TEMPLATE/new_robot_support.md). The `command` and `base_lin_vel` terms have been checked against one third-party policy (above).
 - **Joint order matters.** `inspect` lists joints in the model's order, which may not be your policy's output order, and a wrong order runs without any error. So the starter file says `confirmed_order: false` and fallcheck refuses to run until you check the order and set it to `true`.
 - **Sizes are checked.** For example: `Size mismatch: the policy expects 45 inputs, but your observation layout builds 42: base_ang_vel(3) + projected_gravity(3) + joint_pos(12) + joint_vel(12) + last_action(12) = 42`.
 

@@ -11,3 +11,4 @@ examples/playground_go1/third_party/
 uv.lock
 examples/g1/third_party/
 examples/go2/third_party/
+examples/unitree_g1/third_party/

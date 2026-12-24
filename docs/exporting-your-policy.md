@@ -9,8 +9,9 @@ a wrong answer, which are the dangerous ones.
 1. **One input vector, one output vector.** The input is the observation in the order `obs.yaml` lists it. The output
    has one number per joint in `action.joints`. fallcheck always feeds a float32 array of shape `(1, n_inputs)`.
 2. **Everything your training did to the observation is inside the file.** A running mean and standard deviation
-   (for example `VecNormalize`), clipping, stacking of past steps: fallcheck only applies the per-term `scale`
-   numbers from `obs.yaml`, nothing else. If your training normalised observations and the exported file does not,
+   (for example `VecNormalize`), clipping: fallcheck only applies the per-term `scale`
+   numbers from `obs.yaml`, nothing else. Stacking of past steps is the exception: if your training code or controller
+   does it outside the network, write `history:` in `obs.yaml` ([how-it-works.md](how-it-works.md#a-history-of-past-steps)). If your training normalised observations and the exported file does not,
    the robot sees different numbers than it was trained on, and nothing reports it.
 3. **The action is deterministic.** Export the mean of the action distribution, not a sample from it.
 
@@ -65,7 +66,8 @@ Then let fallcheck check the sizes: a mismatch stops with a message like
 | Exported a sampled action, not the mean | Results change from run to run for no reason | Call the exported file twice with the same input: it must give the same output |
 | Joints in a different order than the policy outputs | Wrong leg gets each command | `fallcheck inspect` writes a starter file that refuses to run until you set `confirmed_order: true` |
 | `obs.yaml` terms or scales differ from training | Observation is wrong in a way sizes cannot reveal | Write the terms and scales down from your training code, line by line |
+| Past steps stacked in another order than in training | Same size, scrambled inputs | Check oldest or newest first, and term by term or step by step; see `history` in [how-it-works.md](how-it-works.md#a-history-of-past-steps) |
 | Control rate or action scale differs from training | Policy acts too fast, too slow, too big | Copy them from your training config |
-| Your policy needs inputs fallcheck cannot build (height scans, a gait clock) | It cannot run | fallcheck builds `base_lin_vel`, `base_ang_vel`, `projected_gravity`, `joint_pos`, `joint_vel`, `last_action` and a constant `command`. [Open an issue](../.github/ISSUE_TEMPLATE/new_robot_support.md) with what you need |
+| Your policy needs inputs fallcheck cannot build (height scans, a gait clock) | It cannot run | fallcheck builds `base_lin_vel`, `base_ang_vel`, `projected_gravity`, `joint_pos`, `joint_vel`, `last_action`, `gait_phase` and a constant `command`, each with a history of past steps if you ask. [Open an issue](../.github/ISSUE_TEMPLATE/new_robot_support.md) with what you need |
 
 If your policy was trained with a velocity command as an input, add `{term: command, value: [vx, vy, yaw_rate]}` at the position the policy expects it. The value is the same in every run (use zeros to test standing still). Checked so far against one third-party policy (see `examples/playground_go1/`), not more.

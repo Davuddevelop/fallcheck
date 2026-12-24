@@ -19,6 +19,13 @@ TERM_KEYS = {"base_lin_vel": {"site"}, "base_ang_vel": {"site"}, "command": {"va
 # Settings added later. Left out of the fingerprint when unused, so older runs files still match their config.
 OPTIONAL = (("robot", "keyframe"), ("push", "body"), ("fall", "body"))
 
+# Some policies see the last few steps of each term, not only the newest. `history: 5` on a term, or for every term:
+#     history: {steps: 5, newest_first: false, by_frame: false}
+# The observation is built term by term, each term's steps oldest first. `by_frame` puts all terms of one step together
+# instead, step after step. At the start the history is filled with the first observation.
+HISTORY = {"steps": 1, "newest_first": False, "by_frame": False}
+MAX_HISTORY = 100
+
 # The conditions the test box varies, in a fixed order (the order is part of the sampling seed logic).
 CONDITIONS = ("push_impulse", "push_yaw_deg", "push_time", "slope_deg",
               "payload_kg", "friction", "motor_weakness_pct")
@@ -69,6 +76,9 @@ class Config:
     keyframe: str = ""                              # a keyframe of the model to start from (holds joints the policy does not drive)
     push_body: str = ""
     fall_body: str = ""
+    history: list = field(default_factory=list)     # for each term, how many steps of it the policy sees (1 = only the newest)
+    newest_first: bool = False                      # order of the steps in the observation
+    by_frame: bool = False                          # all terms of one step together, instead of all steps of one term
     resolved: dict = field(repr=False, default_factory=dict)   # the full merged settings
     hash: str = ""                                              # short fingerprint of `resolved`
 
@@ -84,13 +94,35 @@ class Config:
             return len(self.command)
         return len(self.term_joints[i][0]) if i in self.term_joints else self.n_actions
 
+    def steps(self, i: int) -> int:
+        """How many steps of term `i` are in the observation."""
+        return self.history[i] if self.history else 1
+
+    def term_columns(self) -> list:
+        """For each term, the places of its numbers in the observation the policy gets (all its steps)."""
+        sizes = [self.term_size(n, i) for i, (n, _) in enumerate(self.obs_terms)]
+        out, at = [], 0
+        for i, size in enumerate(sizes):
+            if self.by_frame:                       # every term has the same number of steps here
+                out.append([t * sum(sizes) + at + k for t in range(self.steps(i)) for k in range(size)])
+                at += size
+            else:
+                out.append(list(range(at, at + size * self.steps(i))))
+                at += size * self.steps(i)
+        return out
+
     @property
     def obs_dim(self) -> int:
-        return sum(self.term_size(n, i) for i, (n, _) in enumerate(self.obs_terms))
+        return sum(self.term_size(n, i) * self.steps(i) for i, (n, _) in enumerate(self.obs_terms))
 
     def describe_obs(self) -> str:
-        parts = [f"{n}({self.term_size(n, i)})" for i, (n, _) in enumerate(self.obs_terms)]
-        return " + ".join(parts) + f" = {self.obs_dim}"
+        parts = [f"{n}({self.term_size(n, i)}" + (f" x {self.steps(i)} steps" if self.steps(i) > 1 else "") + ")"
+                 for i, (n, _) in enumerate(self.obs_terms)]
+        order = ""
+        if any(h > 1 for h in self.history):
+            order = (f" ({'frame by frame' if self.by_frame else 'term by term'}, "
+                     f"{'newest' if self.newest_first else 'oldest'} step first)")
+        return " + ".join(parts) + f" = {self.obs_dim}" + order
 
 
 def _merge(base: dict, extra: dict, path: str = "") -> dict:
@@ -103,26 +135,43 @@ def _merge(base: dict, extra: dict, path: str = "") -> dict:
     return out
 
 
+def _steps(value, what: str) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= MAX_HISTORY:
+        raise ValueError(f"{what} must be a whole number of steps from 1 to {MAX_HISTORY}, got {value!r}")
+    return value
+
+
 def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
     with open(path) as f:
         raw = yaml.safe_load(f) or {}
     for key in REQUIRED:
         if key not in raw:
             raise ValueError(f"{path}: missing required section '{key}'")
-    user = {k: v for k, v in raw.items() if k not in REQUIRED}
+    user = {k: v for k, v in raw.items() if k not in REQUIRED and k != "history"}
     cfg = _merge(DEFAULTS, user)
+    past = raw.get("history") or {}
+    if not isinstance(past, dict):
+        raise ValueError(f"{path}: 'history' is written as  history: {{steps: 5}}")
+    past = _merge(HISTORY, past, "history.")
+    every = _steps(past["steps"], f"{path}: history.steps")
+    for key in ("newest_first", "by_frame"):
+        if not isinstance(past[key], bool):
+            raise ValueError(f"{path}: history.{key} must be true or false")
 
     # --- observation layout ---
     terms, command, lin_vel_site, ang_vel_site = [], [], "", ""
-    term_joints, extras, gait_freq = {}, [], 0.0
+    term_joints, extras, gait_freq, history = {}, [], 0.0, []
     for item in raw["observation"]:
         name = item.get("term") if isinstance(item, dict) else None
         if name not in KNOWN_TERMS:
             raise ValueError(f"{path}: unknown observation term {name!r}. Known: {sorted(KNOWN_TERMS)}")
-        extra = set(item) - {"term", "scale"} - TERM_KEYS.get(name, set())
+        extra = set(item) - {"term", "scale", "history"} - TERM_KEYS.get(name, set())
         if extra:
             raise ValueError(f"{path}: observation term '{name}' has unknown keys {sorted(extra)}")
         keep = {}
+        history.append(_steps(item.get("history", every), f"{path}: {name} 'history'"))
+        if history[-1] > 1:
+            keep["history"] = history[-1]
         if name == "command":
             if command:
                 raise ValueError(f"{path}: the 'command' term can appear only once")
@@ -155,6 +204,11 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
         terms.append((name, float(item.get("scale", 1.0))))
         extras.append(keep)
 
+    stacked = max(history, default=1) > 1          # with one step of everything, order and layout mean nothing
+    newest_first, by_frame = stacked and past["newest_first"], stacked and past["by_frame"]
+    if by_frame and len(set(history)) > 1:
+        raise ValueError(f"{path}: history.by_frame needs the same number of steps for every term, got {history}")
+
     # --- action layout ---
     act = raw["action"]
     if set(act) - {"scale", "joints", "confirmed_order"}:
@@ -184,10 +238,13 @@ def load_config(path: str, allow_unconfirmed: bool = False) -> Config:
             del stored[section][key]
     resolved = {**stored, "observation": [{"term": n, "scale": s, **keep} for (n, s), keep in zip(terms, extras)],
                 "action": {"scale": float(act["scale"]), "joints": dict(joints)}}
+    order = {k: True for k, v in (("newest_first", newest_first), ("by_frame", by_frame)) if v}
+    if order:                                       # left out when unused, so the fingerprint stays as it was
+        resolved["history"] = order
     digest = hashlib.sha256(json.dumps(resolved, sort_keys=True).encode()).hexdigest()[:12]
     return Config(
         base_body=cfg["robot"]["base_body"], init_height=float(cfg["robot"]["init_height"]),
-        obs_terms=terms, command=command, lin_vel_site=lin_vel_site, ang_vel_site=ang_vel_site, term_joints=term_joints,
+        obs_terms=terms, history=history, newest_first=newest_first, by_frame=by_frame, command=command, lin_vel_site=lin_vel_site, ang_vel_site=ang_vel_site, term_joints=term_joints,
         gait_freq_hz=gait_freq, keyframe=cfg["robot"]["keyframe"], push_body=cfg["push"]["body"], fall_body=cfg["fall"]["body"], joint_names=list(joints), default_pos=[float(v) for v in joints.values()],
         action_scale=float(act["scale"]), rate_hz=float(cfg["control"]["rate_hz"]),
         box={k: (float(v[0]), float(v[1])) for k, v in cfg["box"].items()},

@@ -98,16 +98,14 @@ def unlike_training(env, cfg, policy, conditions, memory) -> list:
     rows = np.array(rows, dtype=float)
 
     def scan(part, limit, start):
-        found, i = [], 0
-        for k, (name, _) in enumerate(cfg.obs_terms):
-            j = i + cfg.term_size(name, k)
-            d = distance(part[:, i:j], mean[i:j], std[i:j])
+        found = []
+        for (name, _), at in zip(cfg.obs_terms, cfg.term_columns()):
+            d = distance(part[:, at], mean[at], std[at])
             if d > limit:
-                worst = i + int(np.argmax((np.abs(part[:, i:j] - mean[i:j]) / np.maximum(std[i:j], FLAT)).max(axis=0)))
+                worst = at[int(np.argmax((np.abs(part[:, at] - mean[at]) / np.maximum(std[at], FLAT)).max(axis=0)))]
                 row = int(np.argmax(np.abs(part[:, worst] - mean[worst])))
                 found.append({"term": name, "at": worst, "start": start, "distance": d, "here": float(part[row, worst]),
                               "training": (float(mean[worst]), float(std[worst]))})
-            i = j
         return sorted(found, key=lambda f: -f["distance"])
     return scan(rows[:1], FAR, True) or scan(rows, FAR_MOVING, False)[:1]
 

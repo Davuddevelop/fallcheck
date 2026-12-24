@@ -83,9 +83,13 @@ def load_policy(spec: str):
 def check_policy_sizes(policy, cfg: Config):
     """Fail early, in plain words, when the policy and the observation/action layout disagree."""
     if policy.in_dim is not None and policy.in_dim != cfg.obs_dim:
+        hint = ""
+        if max(cfg.history, default=1) == 1 and cfg.obs_dim and policy.in_dim % cfg.obs_dim == 0:
+            n = policy.in_dim // cfg.obs_dim
+            hint = f"\nThat is {n} times as many: the policy may take the last {n} steps of each term (history: {{steps: {n}}})."
         raise ValueError(
             f"Size mismatch: the policy expects {policy.in_dim} inputs, but your observation layout builds "
-            f"{cfg.obs_dim}:\n  {cfg.describe_obs()}\nCheck the observation list (terms, order, number of joints).")
+            f"{cfg.obs_dim}:\n  {cfg.describe_obs()}\nCheck the observation list (terms, order, number of joints)." + hint)
     if policy.out_dim is not None and policy.out_dim != cfg.n_actions:
         raise ValueError(f"Size mismatch: the policy outputs {policy.out_dim} values, but action.joints lists "
                          f"{cfg.n_actions} joints.")

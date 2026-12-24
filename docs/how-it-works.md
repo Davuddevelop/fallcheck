@@ -46,6 +46,27 @@ nothing crashes. This is one of the most common silent bugs in robot learning, s
 down in `obs.yaml`, checks the sizes, and refuses to run when they do not match
 (`policy.py: check_policy_sizes`, `config.py`).
 
+### A history of past steps
+
+Some policies see not only the newest value of a term but its last few values. Say so on a term, or for all of them:
+
+```yaml
+observation:
+  - {term: joint_pos, scale: 1.0, history: 5}    # this term only
+
+history: {steps: 5}                              # every term that does not say otherwise
+```
+
+The observation is then built **term by term, each term's steps oldest first**: five gyroscope readings, then five
+gravity directions, and so on. Before anything has happened, the history is filled with the first observation. This is
+how Isaac Lab and Unitree's `unitree_rl_lab` controller build it. Two settings change the layout, if your code differs:
+
+- `history: {steps: 5, newest_first: true}`: each term's steps newest first.
+- `history: {steps: 5, by_frame: true}`: all terms of one step together, then all terms of the next (every term then
+  needs the same number of steps).
+
+A wrong order has the right size, so nothing crashes. `fallcheck why` tries both switches.
+
 > **Check yourself:** the policy wants 45 numbers but your layout builds 42. Where does fallcheck stop, and what does it tell you?
 
 ## 3. What is an action?

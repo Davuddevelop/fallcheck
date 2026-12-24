@@ -61,6 +61,7 @@ def starter_yaml(info: dict) -> str:
              "robot:", f"  base_body: {info['bases'][0]}", f"  init_height: {info['base_height'] + 0.01:.3f}",
              "", "observation:"]
     lines += [f"  - {{term: {n}, scale: {s}}}" for n, s in STARTER_TERMS]
+    lines += ["# If your policy sees the last few steps of each term (for example 5), add:  history: {steps: 5}"]
     lines += ["", "action:", "  scale: 0.25",
               "  confirmed_order: false   # fallcheck will not run until this is true: check the joint order below matches your policy",
               "  joints:"] + [f"    {j['name']}: {round(j['default'], 4)}" for j in ok]

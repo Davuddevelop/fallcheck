@@ -27,7 +27,7 @@ from .sim import Env
 SECONDS, SEEDS = 5.0, 3
 SCALES = (0.05, 0.1, 0.2, 0.25, 0.5, 1.0, 2.0)               # the values training code commonly uses
 CALM = Conditions(0.0, 0.0, 1e9, 0.0, 0.0, 0.8, 0.0)         # flat ground, no push
-NOT_TRIED = ("a history of past steps, delays, a joint-velocity or action filter, a different sensor frame, "
+NOT_TRIED = ("another number of past steps in the observation, delays, a joint-velocity or action filter, a different sensor frame, "
              "contact and friction details, two mistakes far apart in kind, and the policy itself")
 
 
@@ -144,6 +144,14 @@ def _changes(doc: dict, model) -> list:
             o = d["observation"]
             o[i], o[j] = o[j], o[i]
         add("observation order", f"swap {terms[i]['term']} and {terms[j]['term']}", swap)
+
+    past = doc.get("history") or {}
+    if past.get("steps", 1) > 1 or any(t.get("history", 1) > 1 for t in terms):
+        for key, on, off in (("newest_first", "newest step first", "oldest step first"),
+                             ("by_frame", "frame by frame (all terms of one step together)", "term by term (all steps of one term together)")):
+            def turn(d, key=key, value=not past.get(key, False)):
+                d["history"] = {**(d.get("history") or {}), key: value}
+            add("history layout", f"history: {key} {str(not past.get(key, False)).lower()}, that is {off if past.get(key) else on}", turn)
 
     now = float(doc["action"]["scale"])
     for s in SCALES:

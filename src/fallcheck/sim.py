@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+from collections import deque
 from dataclasses import dataclass
 
 import mujoco
@@ -45,7 +46,7 @@ class Env:
         self.grace_steps = max(1, round(cfg.fall_grace_s / self.dt))
         # Remember the original model numbers; every reset starts from them, then applies the conditions.
         names = ("body_mass", "body_inertia", "geom_friction", "geom_quat", "pair_friction",
-                 "actuator_gainprm", "actuator_biasprm", "actuator_forcerange")
+                 "actuator_gainprm", "actuator_biasprm", "actuator_forcerange", "jnt_actfrcrange")
         self._orig = {n: getattr(m, n).copy() for n in names}
         self.default = np.array(cfg.default_pos)
         self.last_action = np.zeros(cfg.n_actions)
@@ -123,6 +124,7 @@ class Env:
         m.actuator_gainprm[:] = o["actuator_gainprm"]; m.actuator_gainprm[:, 0] *= s
         m.actuator_biasprm[:] = o["actuator_biasprm"]; m.actuator_biasprm[:, 1:3] *= s
         m.actuator_forcerange[:] = o["actuator_forcerange"] * s
+        m.jnt_actfrcrange[:] = o["jnt_actfrcrange"] * s       # some models write the torque limit on the joint instead
         self.normal = np.array([math.sin(a), 0.0, math.cos(a)])  # ground "up" direction
 
     # ---------- episode control ----------
@@ -151,6 +153,9 @@ class Env:
         self.push_force = c.push_impulse / cfg.push_window_s   # N, so force * window = requested impulse
         self.delivered = 0.0
         self.phase = self._first_phase()
+        # Earlier steps, for policies that see a history. At the start every one of them is the first observation.
+        keep = max(self.cfg.history, default=1) - 1
+        self._past = deque([self._frame()] * keep, maxlen=keep)
         return self.observe()
 
     def _standing(self) -> bool:
@@ -166,6 +171,22 @@ class Env:
         return res
 
     def observe(self) -> np.ndarray:
+        """What the policy gets now: each term's newest value, with the earlier steps it asks for (see config.HISTORY)."""
+        cfg = self.cfg
+        now = self._frame()
+        if not self._past.maxlen:
+            return np.concatenate(now).astype(np.float32)
+        steps = [*self._past, now]                          # oldest first
+        order = []
+        for i in range(len(cfg.obs_terms)):
+            mine = [frame[i] for frame in steps[-cfg.steps(i):]]
+            order.append(mine[::-1] if cfg.newest_first else mine)
+        if cfg.by_frame:
+            return np.concatenate([part for frame in zip(*order) for part in frame]).astype(np.float32)
+        return np.concatenate([part for mine in order for part in mine]).astype(np.float32)
+
+    def _frame(self) -> list:
+        """One step's observation, term by term, scaled."""
         d = self.data
         R = d.xmat[self.base].reshape(3, 3)                # body -> world rotation
         if self.lin_vel_site >= 0:       # velocity of that site, in the site's own frame (what an IMU velocimeter reads)
@@ -190,10 +211,12 @@ class Env:
                 out.append((d.qpos[q] - zero if n == "joint_pos" else d.qvel[v]) * s)
             else:
                 out.append(parts[n] * s)
-        return np.concatenate(out).astype(np.float32)
+        return out
 
     def step(self, action: np.ndarray) -> np.ndarray:
         d, cfg = self.data, self.cfg
+        if self._past.maxlen:                               # remember what the policy saw before this action
+            self._past.append(self._frame())
         self.last_action = np.asarray(action, dtype=np.float64)
         d.ctrl[self.act] = self.default + cfg.action_scale * self.last_action
         # Is the push on? Decided ONCE per control step, from the time this step starts.

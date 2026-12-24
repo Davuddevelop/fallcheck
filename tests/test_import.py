@@ -47,7 +47,7 @@ def test_the_written_model_and_layout_load(tmp_path):
 
 def test_training_tags_are_ignored_and_the_unsupported_is_refused(tmp_path):
     assert read_deploy(deploy(tmp_path, extra="junk: !!python/object/apply:builtins.slice [null, null, null]\n"))
-    with pytest.raises(ValueError, match="stacks 5 past steps"):
-        read_deploy(deploy(tmp_path, history=5))
+    with pytest.raises(ValueError, match="history_length 500"):
+        read_deploy(deploy(tmp_path, history=500))
     with pytest.raises(ValueError, match="differs between joints"):
         read_deploy(deploy(tmp_path, joint_scale=[1.0] * 6 + [0.5] * 6))

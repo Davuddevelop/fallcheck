@@ -5,6 +5,8 @@
 #   joint_ids_map[i]    the motor number of the policy's joint i
 #   stiffness, damping  in MOTOR order
 #   default_joint_pos, action scale and offset, observation scales   in the POLICY's order
+#   observations        in the order the policy gets them; history_length is the past steps of a term (use_gym_history:
+#                       frame by frame instead of term by term), as in their deploy/include/isaaclab/manager
 # Anything this file cannot express faithfully is refused with the reason, never guessed.
 from __future__ import annotations
 
@@ -16,6 +18,12 @@ import yaml
 
 # Motor order of the Unitree quadrupeds (Go1, Go2, A1, B2): FR, FL, RR, RL, each hip, thigh, calf.
 UNITREE_QUAD = [f"{leg}_{part}_joint" for leg in ("FR", "FL", "RR", "RL") for part in ("hip", "thigh", "calf")]
+# Motor order of the Unitree G1 with 29 joints: left leg, right leg, waist, left arm, right arm.
+_LEG = ("hip_pitch", "hip_roll", "hip_yaw", "knee", "ankle_pitch", "ankle_roll")
+_ARM = ("shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow", "wrist_roll", "wrist_pitch", "wrist_yaw")
+UNITREE_G1_29 = ([f"{side}_{part}_joint" for side in ("left", "right") for part in _LEG]
+                 + [f"waist_{axis}_joint" for axis in ("yaw", "roll", "pitch")]
+                 + [f"{side}_{part}_joint" for side in ("left", "right") for part in _ARM])
 TERMS = {"base_ang_vel": "base_ang_vel", "base_lin_vel": "base_lin_vel", "projected_gravity": "projected_gravity",
          "velocity_commands": "command", "joint_pos_rel": "joint_pos", "joint_vel_rel": "joint_vel", "last_action": "last_action"}
 
@@ -42,7 +50,7 @@ def read_deploy(path: str, motor_order: list | None = None) -> dict:
     if missing:
         raise ValueError(f"{path} does not look like a deploy.yaml: missing {', '.join(missing)}.")
     ids = [int(i) for i in doc["joint_ids_map"]]
-    order = motor_order or UNITREE_QUAD
+    order = motor_order or (UNITREE_G1_29 if len(ids) == len(UNITREE_G1_29) else UNITREE_QUAD)
     if sorted(ids) != list(range(len(order))):
         raise ValueError(f"joint_ids_map has {len(ids)} joints and the motor order known here has {len(order)}. "
                          "Give the robot's joints in motor order with --motor-order.")
@@ -60,19 +68,30 @@ def read_deploy(path: str, motor_order: list | None = None) -> dict:
     if offset is not None and not np.allclose(np.asarray(offset, dtype=float), default, atol=1e-3):
         raise ValueError("The action offset is not the default stance, which fallcheck assumes it is.")
 
-    notes, terms = [], []
+    notes, terms, history, by_frame = [], [], [], False
+    if order is UNITREE_G1_29:
+        notes.append("29 joints: taken to be a Unitree G1, in its motor order. If yours is another robot, give --motor-order.")
     for name, spec in doc["observations"].items():
+        if name == "scale_first":                       # order of scaling and clipping; fallcheck does not clip
+            continue
+        if name == "use_gym_history":                   # the controller's switch for frame-by-frame history
+            by_frame = bool(spec)
+            continue
         if name not in TERMS:
             raise ValueError(f"Observation '{name}' is not one fallcheck can build. It knows: {', '.join(TERMS)}.")
-        if (spec.get("history_length") or 1) != 1:
-            raise ValueError(f"Observation '{name}' stacks {spec['history_length']} past steps; fallcheck cannot do that yet.")
+        steps = int(spec.get("history_length") or 1)                    # 0 and missing both mean the newest only
+        if not 1 <= steps <= 100:
+            raise ValueError(f"Observation '{name}' has history_length {spec['history_length']}; fallcheck takes 1 to 100.")
+        history.append(steps)
         clip = spec.get("clip")
         if clip and min(abs(float(clip[0])), abs(float(clip[1]))) < 100:
             notes.append(f"'{name}' is clipped to {clip} in training; fallcheck does not clip.")
         terms.append((TERMS[name], _one(spec.get("scale") if spec.get("scale") is not None else 1.0, f"The scale of '{name}'")))
+    if by_frame and len(set(history)) > 1:
+        raise ValueError(f"use_gym_history with a different history_length per term ({history}) is not supported.")
     if act.get("clip") and min(abs(float(v)) for pair in act["clip"] for v in pair) < 100:
         notes.append("Actions are clipped in training; fallcheck does not clip.")
-    return {"joints": joints, "default": default, "kp": kp, "kd": kd, "scale": scale, "terms": terms,
+    return {"joints": joints, "default": default, "kp": kp, "kd": kd, "scale": scale, "terms": terms, "history": history, "by_frame": by_frame,
             "rate_hz": 1.0 / float(doc["step_dt"]), "notes": notes}
 
 
@@ -87,10 +106,16 @@ def write_model(model: str, out: str, spec: dict, timestep: float) -> None:
     limits = {}
     for a in range(original.nu):
         name = mujoco.mj_id2name(original, mujoco.mjtObj.mjOBJ_JOINT, original.actuator_trnid[a, 0])
+        joint = original.actuator_trnid[a, 0]
+        found = []                                       # the limit can be written on the motor, on the joint, or both
         if original.actuator_forcelimited[a]:
-            limits[name] = float(np.abs(original.actuator_forcerange[a]).max())
+            found.append(np.abs(original.actuator_forcerange[a]).max())
         elif original.actuator_ctrllimited[a] and original.actuator_biasprm[a, 1] == 0:      # a plain torque motor
-            limits[name] = float(np.abs(original.actuator_ctrlrange[a]).max() * original.actuator_gear[a, 0])
+            found.append(np.abs(original.actuator_ctrlrange[a]).max() * original.actuator_gear[a, 0])
+        if original.jnt_actfrclimited[joint]:
+            found.append(np.abs(original.jnt_actfrcrange[joint]).max())
+        if found:
+            limits[name] = float(min(found))
     missing = [j for j in spec["joints"] if mujoco.mj_name2id(original, mujoco.mjtObj.mjOBJ_JOINT, j) < 0]
     if missing:
         raise ValueError(f"The model has no joint named {', '.join(missing[:3])}.")
@@ -165,9 +190,12 @@ def import_deploy(deploy: str, model: str, out_dir: str, command=(0.5, 0.0, 0.0)
     lines = [f"# Written by `fallcheck import` from {os.path.basename(deploy)}. The test box and the fall rule are fallcheck's",
              "# defaults: change them to what matters for your robot.", "robot:", f"  base_body: {base}",
              f"  init_height: {height + 0.01:.3f}", "", "observation:"]
-    for term, scale in spec["terms"]:
+    for (term, scale), steps in zip(spec["terms"], spec["history"]):
         extra = f", value: {[float(v) for v in command]}" if term == "command" else ""
+        extra += f", history: {steps}" if steps > 1 else ""
         lines.append(f"  - {{term: {term}, scale: {scale:g}{extra}}}")
+    if spec["by_frame"] and max(spec["history"]) > 1:
+        lines += ["", "history:", "  by_frame: true          # all terms of one step together (use_gym_history)"]
     lines += ["", "action:", f"  scale: {spec['scale']:g}", "  joints:                   # in the policy's order"]
     lines += [f"    {j}: {q:g}" for j, q in zip(spec["joints"], spec["default"])]
     lines += ["", "control:", f"  rate_hz: {spec['rate_hz']:g}", "push:", f"  window_s: {window:g}",
