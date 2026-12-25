@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Fixed: with `.onnx` policies that keep their weights in a separate `.onnx.data` file, `gate --baseline-ref` could not load the old version, and a change only in that file was reported as "did not change".
+- `compare` and `replay` also notice changes in files the model XML includes (`model_includes_hash` in `runs.jsonl`; older files lack it).
+- MuJoCo warnings are silenced only during fallcheck's own physics calls, not for the whole Python process.
+- The `compare --html` page gives the rule-of-three bound when no condition separated the two.
 - `gate` is an error (exit 2), not a pass, when more than 2% of either version's runs blow up the simulator.
 - When no condition made only one of two policies fall, `gate` and `compare` say so and give a rule-of-three bound, not "0.0 to 0.0".
 - MuJoCo's blow-up warnings no longer flood the terminal or write `MUJOCO_LOG.TXT`; a blown-up probe no longer says a condition had "NO EFFECT".

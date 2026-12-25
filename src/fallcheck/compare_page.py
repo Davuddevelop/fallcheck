@@ -9,7 +9,7 @@ import math
 import os
 import tempfile
 
-from .compare import by_condition, compare
+from .compare import by_condition, compare, no_discordant
 from .gate import decide, sign_test
 from .report import HONESTY, LABELS, _subject, checked_text
 from .runner import read_runs
@@ -123,6 +123,8 @@ def write_compare_page(path_a: str, path_b: str, out: str, render: bool = True, 
         p = sign_test(c["only_a"], c["only_b"])
         luck = (f" If they were equally good, luck would give a split this uneven "
                 f"{'less than 1 time in 10,000' if p < 1e-4 else f'about 1 time in {round(1 / p):,}' if p < 0.5 else 'most of the time'}.")
+    told = (f"In {split} of them only one fell: {a} {c['only_a']} times, {b} {c['only_b']}.{e(luck)}" if split
+            else e(no_discordant(n)))
     notes = "".join(f'<p class="warn">{tag}: {e(t)}</p>' for tag, m in ((a, meta_a), (b, meta_b))
                     for t in [checked_text(m)] if t.startswith("NOT TESTED"))
     notes += "".join(f'<p class="warn">Warning: {e(w)}</p>' for w in c["warnings"])
@@ -145,7 +147,7 @@ h2{{font-size:1.15rem;margin:36px 0 10px}}.muted{{color:var(--muted);font-size:.
 .scroll{{overflow-x:auto}}table{{width:100%;border-collapse:collapse;font-size:.88rem;font-variant-numeric:tabular-nums}}td,th{{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--line)}}th{{color:var(--muted);font-weight:500}}
 </style></head><body><main>
 <h1>{e(verdict)}</h1>
-<p>Both met the same {n} conditions, in simulation. In {split} of them only one fell: {a} {c['only_a']} times, {b} {c['only_b']}.{e(luck)}</p>
+<p>Both met the same {n} conditions, in simulation. {told}</p>
 <div class="who"><div class="a">{cap(a)}<b>{c['falls_a']} of {n}</b>{_pct(c['falls_a'], n)} fell<br><code>{e(_subject(meta_a))}</code></div>
 <div>{cap(b)}<b>{c['falls_b']} of {n}</b>{_pct(c['falls_b'], n)} fell<br><code>{e(_subject(meta_b))}</code></div></div>
 {notes}

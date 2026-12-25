@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import json
 import os
 import sys
+import xml.etree.ElementTree as ET
 
 import numpy as np
 
@@ -124,3 +126,78 @@ def dry_run(env, policy, cfg: Config, conditions, sim_seed: int):
 def file_hash(path: str) -> str:
     with open(path, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()[:12]
+
+
+def external_files(path: str) -> list:
+    """The files next to an .onnx that hold its weights (PyTorch's exporter writes `policy.onnx.data`), as the .onnx
+    names them. Empty for other policies, and for a file that cannot be read (loading it then says why)."""
+    if not path.lower().endswith(".onnx") or not os.path.isfile(path):
+        return []
+    try:
+        import onnx
+        model = onnx.load(path, load_external_data=False)
+    except Exception:
+        return []
+    found = set()
+
+    def tensor(t):
+        if t.data_location == onnx.TensorProto.EXTERNAL:
+            found.update(entry.value for entry in t.external_data if entry.key == "location")
+
+    def graph(g):
+        for t in g.initializer:
+            tensor(t)
+        for node in g.node:
+            for a in node.attribute:
+                tensor(a.t)
+                for t in a.tensors:
+                    tensor(t)
+                graph(a.g)
+                for sub in a.graphs:
+                    graph(sub)
+
+    graph(model.graph)
+    for name in found:                     # these names are later joined to folders: they must stay inside them
+        if os.path.isabs(name) or ".." in name.replace("\\", "/").split("/"):
+            raise ValueError(f"{path} points to weights outside its own folder ({name}).")
+    return sorted(found)
+
+
+def policy_hash(path: str) -> str:
+    """file_hash of the policy, including the weight files beside it. The same as file_hash when there are none."""
+    extra = external_files(path)
+    if not extra:
+        return file_hash(path)
+    h = hashlib.sha256()
+    folder = os.path.dirname(os.path.abspath(path))
+    for name in [None, *extra]:
+        here = path if name is None else os.path.join(folder, name)
+        h.update((name or "").encode() + b"\0")
+        if os.path.isfile(here):
+            h.update(file_hash(here).encode())
+    return h.hexdigest()[:12]
+
+
+def includes_hash(model: str) -> str | None:
+    """A fingerprint of the files a model's XML <include>s, or None if it includes none. Meshes are not covered."""
+    main = os.path.dirname(os.path.abspath(model))
+    todo, seen = [os.path.abspath(model)], {}
+    while todo:
+        here = todo.pop()
+        try:
+            root = ET.parse(here).getroot()
+        except (OSError, ET.ParseError):
+            continue
+        for node in root.iter("include"):
+            name = node.get("file", "")
+            for folder in (main, os.path.dirname(here)):       # MuJoCo resolves against the main model's folder
+                path = os.path.normpath(os.path.join(folder, name))
+                if name and os.path.isfile(path):
+                    key = os.path.relpath(path, main).replace(os.sep, "/")
+                    if key not in seen:
+                        seen[key] = file_hash(path)
+                        todo.append(path)
+                    break
+    if not seen:
+        return None
+    return hashlib.sha256(json.dumps(seen, sort_keys=True).encode()).hexdigest()[:12]

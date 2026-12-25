@@ -2,6 +2,7 @@
 # Also the push model (requested vs delivered impulse) and the fall rule.
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import math
 from collections import deque
@@ -24,8 +25,23 @@ BLOWN = (mujoco.mjtWarning.mjWARN_BADQPOS, mujoco.mjtWarning.mjWARN_BADQVEL, muj
          mujoco.mjtWarning.mjWARN_BADCTRL)
 
 
-def _quiet(message: str) -> None:
+def _ignore(message: str) -> None:
     pass
+
+
+@contextlib.contextmanager
+def _quiet():
+    """Without this MuJoCo prints every blow-up and writes MUJOCO_LOG.TXT where the user stands. The warnings are still
+    counted in data.warning, which blew_up() reads. Only around fallcheck's own physics calls, and a handler the caller
+    installed is left in place."""
+    if mujoco.get_mju_user_warning() is not None:
+        yield
+        return
+    mujoco.set_mju_user_warning(_ignore)
+    try:
+        yield
+    finally:
+        mujoco.set_mju_user_warning(None)
 
 
 @dataclass
@@ -45,10 +61,6 @@ class Env:
 
     def __init__(self, model_path: str, cfg: Config):
         self.cfg = cfg
-        # Without this MuJoCo prints every blow-up and writes MUJOCO_LOG.TXT where the user stands. The warnings are still
-        # counted in data.warning, which blew_up() reads. A handler the caller installed is left alone.
-        if mujoco.get_mju_user_warning() is None:
-            mujoco.set_mju_user_warning(_quiet)
         m = self.model = model_path if isinstance(model_path, mujoco.MjModel) else mujoco.MjModel.from_xml_path(model_path)
         self.data = mujoco.MjData(m)
         self._find_ids()
@@ -172,7 +184,8 @@ class Env:
         d.qpos[self.base_qpos + 3:self.base_qpos + 7] = [math.cos(a / 2), 0.0, math.sin(a / 2), 0.0]
         d.qpos[self.qadr] = q
         d.ctrl[self.act] = self.default
-        mujoco.mj_forward(m, d)
+        with _quiet():
+            mujoco.mj_forward(m, d)
         self.k = 0                                         # control steps taken so far
         self.last_action = np.zeros(cfg.n_actions)
         # The push: a world-horizontal force held constant during each control step in which it is "on".
@@ -279,8 +292,9 @@ class Env:
         d.xfrc_applied[self.push_body, :3] = self.push_force * self.push_dir if on else 0.0
         if on:
             self.delivered += self.push_force * self.dt
-        for _ in range(self.substeps):
-            mujoco.mj_step(self.model, d)
+        with _quiet():
+            for _ in range(self.substeps):
+                mujoco.mj_step(self.model, d)
         self.k += 1
         if self.cfg.gait_freq_hz and not self._standing():
             self.phase = np.fmod(self.phase + 2 * math.pi * self.dt * self.cfg.gait_freq_hz + math.pi, 2 * math.pi) - math.pi

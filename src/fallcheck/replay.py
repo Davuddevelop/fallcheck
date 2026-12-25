@@ -7,7 +7,7 @@ import os
 import numpy as np
 
 from .config import load_config
-from .policy import file_hash, is_code, load_policy
+from .policy import file_hash, includes_hash, is_code, load_policy, policy_hash
 from .runner import read_runs
 from .sampling import Conditions
 from .sim import Env, run_episode
@@ -28,8 +28,12 @@ def replay_case(runs_path: str, run: int, model=None, policy=None, obs=None, gif
                          f"it, say so by naming it: --policy {meta['policy']}")
     model, policy, obs = model or meta["model"], policy or meta["policy"], obs or meta["obs"]
     for label, path, want in (("model", model, meta["model_hash"]), ("policy", policy, meta["policy_hash"])):
-        if want and os.path.exists(path) and file_hash(path) != want:
+        # records made before weight files were hashed hold the hash of the .onnx alone
+        now = (lambda: (file_hash(path),)) if label == "model" else (lambda: (file_hash(path), policy_hash(path)))
+        if want and os.path.exists(path) and want not in now():
             print(f"warning: the {label} file differs from the one used in the run (hash changed).")
+    if meta.get("model_includes_hash") and os.path.exists(model) and includes_hash(model) != meta["model_includes_hash"]:
+        print("warning: a file the model includes differs from the one used in the run (hash changed).")
     cfg = load_config(obs)
     if cfg.hash != meta["config_hash"]:
         print("warning: the observation/box config differs from the one used in the run (hash changed).")

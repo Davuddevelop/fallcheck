@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 from .compare import by_condition, compare, no_discordant
-from .policy import file_hash, is_code
+from .policy import external_files, is_code, policy_hash
 from .report import LABELS
 from .runner import check
 
@@ -47,12 +47,8 @@ def _is_lfs_pointer(data: bytes) -> bool:
     return data.startswith(b"version https://git-lfs")
 
 
-def from_git(ref: str, path: str, folder: str) -> str | None:
-    """The policy file as it was at `ref`, written into `folder`. None if there was no such file then."""
-    commit = _git("rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}").decode().strip()
-    rel = os.path.relpath(path).replace(os.sep, "/")
-    if rel.startswith("../"):
-        raise ValueError(f"{path} is outside this folder, so git cannot be asked for an earlier version of it.")
+def _show(commit: str, rel: str, path: str) -> bytes | None:
+    """The bytes of `rel` at `commit`, or None if it was not there. `path` is what to call it."""
     if not _git("ls-tree", "--name-only", commit, "./" + rel).strip():
         return None
     data = _git("show", f"{commit}:./{rel}")
@@ -60,9 +56,30 @@ def from_git(ref: str, path: str, folder: str) -> str | None:
         data = _git("lfs", "smudge", stdin=data)
         if _is_lfs_pointer(data):
             raise ValueError(f"{path} is stored with Git LFS and its earlier version could not be downloaded.")
+    return data
+
+
+def from_git(ref: str, path: str, folder: str) -> str | None:
+    """The policy file as it was at `ref`, with its weight files, written into `folder`. None if there was no such file then."""
+    commit = _git("rev-parse", "--verify", "--quiet", "--end-of-options", ref + "^{commit}").decode().strip()
+    rel = os.path.relpath(path).replace(os.sep, "/")
+    if rel.startswith("../"):
+        raise ValueError(f"{path} is outside this folder, so git cannot be asked for an earlier version of it.")
+    data = _show(commit, rel, path)
+    if data is None:
+        return None
     out = os.path.join(folder, os.path.basename(path))
     with open(out, "wb") as f:
         f.write(data)
+    base = rel.rsplit("/", 1)[0] + "/" if "/" in rel else ""
+    for name in external_files(out):                          # as the OLD file names them
+        weights = _show(commit, base + name, name)
+        if weights is None:
+            raise ValueError(f"{path} at {ref} keeps weights in {name}, which is not in that commit.")
+        there = os.path.join(folder, name)
+        os.makedirs(os.path.dirname(there), exist_ok=True)
+        with open(there, "wb") as f:
+            f.write(weights)
     return out
 
 
@@ -77,6 +94,12 @@ def gate(model: str, policy: str, obs: str, baseline: str | None = None, baselin
         with open(policy, "rb") as f:
             if _is_lfs_pointer(f.read(64)):
                 raise ValueError(f"{policy} is a Git LFS pointer, not the policy. In GitHub Actions, add 'lfs: true' to actions/checkout.")
+    for name in external_files(policy):
+        weights = os.path.join(os.path.dirname(os.path.abspath(policy)), name)
+        if os.path.isfile(weights):
+            with open(weights, "rb") as f:
+                if _is_lfs_pointer(f.read(64)):
+                    raise ValueError(f"{weights} is a Git LFS pointer, not the weights. In GitHub Actions, add 'lfs: true' to actions/checkout.")
     new_dir, old_dir = os.path.join(out_dir, "new"), os.path.join(out_dir, "old")
     with tempfile.TemporaryDirectory() as tmp:
         if baseline_ref:
@@ -86,11 +109,11 @@ def gate(model: str, policy: str, obs: str, baseline: str | None = None, baselin
         new = check(model, policy, obs, runs=runs, out_dir=new_dir, workers=workers, render=render, progress=progress)
         res = {"runs": new.n, "falls_new": new.falls, "new_dir": new_dir, "blew_new": sum(r["blew_up"] for r in new.runs)}
         broken = res["blew_new"] > MAX_BLOWN * new.n
-        if broken and (baseline is None or (os.path.exists(policy) and os.path.exists(baseline) and file_hash(policy) == file_hash(baseline))):
+        if broken and (baseline is None or (os.path.exists(policy) and os.path.exists(baseline) and policy_hash(policy) == policy_hash(baseline))):
             return {**res, "verdict": "error"}
         if baseline is None:
             return {**res, "verdict": "nothing to compare"}
-        if os.path.exists(policy) and os.path.exists(baseline) and file_hash(policy) == file_hash(baseline):
+        if os.path.exists(policy) and os.path.exists(baseline) and policy_hash(policy) == policy_hash(baseline):
             return {**res, "verdict": "same file"}
         try:
             old = check(model, baseline, obs, runs=runs, out_dir=old_dir, workers=workers, render=False, progress=progress)

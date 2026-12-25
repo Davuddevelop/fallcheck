@@ -15,7 +15,7 @@ import onnxruntime
 from . import __version__
 from .effects import condition_effects
 from .config import Config, load_config
-from .policy import check_policy_sizes, dry_run, file_hash, load_policy
+from .policy import check_policy_sizes, dry_run, file_hash, includes_hash, load_policy, policy_hash
 from .sampling import STREAM_POLICY, STREAM_SAMPLING, STREAM_SIM, Conditions, derive_seed, sample_conditions
 from .sim import Env, run_episode
 from .stats import wilson_interval
@@ -111,10 +111,13 @@ def check(model: str, policy: str, obs: str, runs: int = 300, out_dir: str | Non
     meta = {"type": "meta", "record_format": 1, **environment_info(), "config_hash": cfg.hash, "config": cfg.resolved,
             "model": os.path.abspath(model), "model_hash": file_hash(model),
             "policy": os.path.abspath(policy) if os.path.exists(policy) else policy,
-            "policy_hash": file_hash(policy) if os.path.exists(policy) else None,
+            "policy_hash": policy_hash(policy) if os.path.exists(policy) else None,
             "obs": os.path.abspath(obs), "runs": runs,
             "base_seeds": {"sampling": seed_sampling, "sim": seed_sim, "policy": seed_policy},
             "condition_effects": effects}
+    included = includes_hash(model)
+    if included:                                           # a new key: model_hash stays the top file, as in older records
+        meta["model_includes_hash"] = included
     result = Result(meta, results, out_dir)
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)

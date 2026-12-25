@@ -35,6 +35,10 @@ def compare(path_a: str, path_b: str) -> dict:
                       ("mujoco", "the two runs used different MuJoCo versions")):
         if meta_a.get(key) != meta_b.get(key):
             warnings.append(f"{what} ({meta_a.get(key)} against {meta_b.get(key)}).")
+    inc_a, inc_b = meta_a.get("model_includes_hash"), meta_b.get("model_includes_hash")
+    if inc_a and inc_b and inc_a != inc_b:                    # older records do not have it: then nothing can be said
+        warnings.append("a file the robot model includes is not the same in both runs, so the difference includes what changed "
+                        f"in it ({inc_a} against {inc_b}).")
     if cfg_a.get("control") != cfg_b.get("control"):          # a policy may really run at another rate: say it, loudly
         warnings.append(f"the control settings differ ({cfg_a.get('control')} against {cfg_b.get('control')}). Unless each policy "
                         "was trained at its own rate, this comparison is not fair.")
