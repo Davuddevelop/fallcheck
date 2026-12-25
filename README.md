@@ -2,7 +2,7 @@
 
 ![How often does your robot fall? A field of small robot dogs under a pixel sunset](docs/site/card.png)
 
-A free tool for MuJoCo robot policies. It answers two questions, in simulation:
+A free tool for MuJoCo robot policies ([website](https://davuddevelop.github.io/fallcheck)). It answers two questions, in simulation:
 
 1. **Why does it fall when it walked in training?** `why` undoes the usual wiring mistakes one at a time and lists the single changes that make it walk.
 2. **How often does it fall?** `run` pushes it hundreds of times and gives the count, with how sure you can be of it.
