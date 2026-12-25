@@ -88,6 +88,8 @@ def _range_text(name: str, lo: float, hi: float) -> str:
 def lead_sentences(s: dict) -> list:
     """The plain-language answer, before any table."""
     if s["falls"] == 0:
+        if s["n"] <= 3:
+            return [f"No run fell, but {s['n']} {'run is' if s['n'] == 1 else 'runs are'} too few to say anything. Run more cases."]
         return [f"No run fell. That does not mean it cannot: with {s['n']} runs the true rate could still be as high as about "
                 f"{_pct(3 / s['n'])}. Run more cases, or widen the test box, to look harder."]
     found = findings(s)
@@ -118,7 +120,8 @@ def write_reports(out_dir: str, result, render: bool = True) -> list:
             if not same:
                 print("warning: replaying the worst run did not reproduce the stored numbers exactly.")
         except Exception as e:   # rendering needs OpenGL; the numbers must not be lost if it is missing
-            print(f"warning: could not render the replay ({e}). On headless Linux install libegl1 and libgl1-mesa-dri.")
+            hint = "" if "no frames" in str(e) else " On headless Linux install libegl1 and libgl1-mesa-dri."
+            print(f"warning: could not render the replay ({e}).{hint}")
             if os.path.exists(gif):
                 os.remove(gif)              # do not keep a half-written file
             gif = None

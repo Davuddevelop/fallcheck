@@ -18,6 +18,7 @@ import mujoco
 import numpy as np
 import yaml
 
+from .inspect_model import ZERO_DEFAULTS, all_zero
 from .config import load_config, read_yaml
 from .memory import training_memory, unlike_training
 from .policy import check_policy_sizes, dry_run, load_policy
@@ -222,7 +223,7 @@ def find_why(model_path: str, policy_path: str, obs: str, progress=None) -> dict
     check_policy_sizes(policy, cfg)
     dry_run(env, policy, cfg, CALM, 0)
     as_is = trial(doc, copy.deepcopy(model), policy)
-    out = {"as_is": as_is, "tried": 0, "kinds": {}, "fixes": [], "memory": None}
+    out = {"zero_defaults": all_zero(doc["action"]["joints"].values()), "as_is": as_is, "tried": 0, "kinds": {}, "fixes": [], "memory": None}
     stored = training_memory(policy_path)
     if stored:
         env, cfg = _build(doc, copy.deepcopy(model))
@@ -264,6 +265,10 @@ def _memory_lines(r: dict) -> list:
                     "Check their signs, scales, places in the list and meaning."]
 
 
+def _zero_lines(r: dict) -> list:
+    return ["", ZERO_DEFAULTS + " `why` cannot guess them, so check this before the list below."] if r.get("zero_defaults") else []
+
+
 def describe(r: dict, command: str = "") -> str:
     a = r["as_is"]
     memory = _memory_lines(r)
@@ -277,7 +282,8 @@ def describe(r: dict, command: str = "") -> str:
              else f"With nothing done to it, the policy returns NaN or inf after {a['nan_at']:.2f} s: check the export and the observation scales." if a.get("nan_at") is not None
              else f"With nothing done to it, the simulation blows up (NaN or huge values) within {a['up_s']:.2f} s: check the model, its motor gains and the physics step." if a.get("blew_up")
              else f"With nothing done to it, it falls after {a['up_s']:.2f} s. That is not about robustness: something is wired differently from training.")
-    lines = [first, f"Tried {r['tried']} single changes: " + ", ".join(f"{n} {k}" for k, n in r["kinds"].items()) + "."]
+    lines = [first, *_zero_lines(r),
+             f"Tried {r['tried']} single changes: " + ", ".join(f"{n} {k}" for k, n in r["kinds"].items()) + "."]
     if not r["fixes"]:
         lines += ["", "None of them makes it walk. Either two things are wrong at once, or it is something this cannot try:",
                   f"  {NOT_TRIED}."]

@@ -36,6 +36,15 @@ def inspect_model(path: str) -> dict:
             "rates": rates, "base_height": height, "default_source": source}
 
 
+ZERO_DEFAULTS = ("WARNING: every default angle is 0. If your policy was trained around a standing pose (bent knees), these are "
+                 "wrong and the robot will fall whatever else is right. Copy default_joint_pos from your training config.")
+
+
+def all_zero(angles) -> bool:
+    angles = list(angles)
+    return bool(angles) and all(abs(float(a)) < 1e-9 for a in angles)
+
+
 def describe(info: dict) -> str:
     ok = [j for j in info["joints"] if j["actuators"] == 1]
     bad = [j for j in info["joints"] if j["actuators"] != 1]
@@ -47,6 +56,8 @@ def describe(info: dict) -> str:
     out += [f"  {j['name']}: {j['default']:.3f}" for j in ok]
     if bad:
         out.append("joints fallcheck cannot drive (need exactly one actuator): " + ", ".join(f"{j['name']} ({j['actuators']})" for j in bad))
+    if all_zero(j["default"] for j in ok):
+        out.append(ZERO_DEFAULTS)
     out.append("Joint order above is the MODEL's order. Your policy's output order may differ: reorder the joints in obs.yaml to match it, "
                 "then set action.confirmed_order: true (a starter file will not run until you do).")
     return "\n".join(out)
@@ -65,6 +76,9 @@ def starter_yaml(info: dict) -> str:
     lines += ["", "action:", "  scale: 0.25",
               "  confirmed_order: false   # fallcheck will not run until this is true: check the joint order below matches your policy",
               "  joints:"] + [f"    {j['name']}: {round(j['default'], 4)}" for j in ok]
+    if all_zero(j["default"] for j in ok):
+        at = lines.index("  joints:")
+        lines.insert(at, "  # " + ZERO_DEFAULTS)
     rate = 50 if 50 in info['rates'] else (info['rates'] or [50])[0]
     lines += ["", "control:", f"  rate_hz: {rate}"]
     lines += ["", "push:", f"  window_s: {max(1, round(0.05 * rate)) / rate:g}   # whole control steps, so the push applied equals the push requested"]

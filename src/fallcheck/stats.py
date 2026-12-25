@@ -28,6 +28,8 @@ def rule_of_three(n: int) -> float:
 
 
 def zero_fall_message(n: int) -> str:
+    if rule_of_three(n) >= 1:                       # "below about 300%" says nothing
+        return f"0 falls in {n} {'run' if n == 1 else 'runs'}: too few to say anything about the true rate."
     return (f"0 falls in {n} runs: the true rate is probably below about "
             f"{100 * rule_of_three(n):.1f}% (rule of three: 3/{n}), not zero.")
 

@@ -125,7 +125,10 @@ def _frame_grabber(env: Env, rec: dict, frames: list):
     size = {"r": None}                                                     # robot radius, measured on the first frame
     cam.azimuth = (c["push_yaw_deg"] + 90.0) % 360.0                      # seen from the side: the push points right
     cam.elevation = -16
-    t0, t1 = max(0.0, c["push_time"] - 0.3), c["push_time"] + 1.4
+    start, t1 = c["push_time"], c["push_time"] + 1.4
+    if rec.get("fall_time") is not None and rec["fall_time"] - 0.7 < start:   # fell before the push: show the fall itself
+        start, t1 = rec["fall_time"] - 0.7, rec["fall_time"] + 1.0
+    t0 = max(0.0, start - 0.3)
     fade = np.linspace(0, 1, H * SS)[:, None, None]
     sky = ((1 - fade) * np.array([236, 237, 242]) + fade * np.array([212, 213, 221])).astype(np.uint8)
     ink, soft, orange, white = (23, 18, 42, 255), (100, 95, 122, 255), (232, 96, 10, 255), (255, 255, 255, 255)
@@ -178,5 +181,7 @@ def _frame_grabber(env: Env, rec: dict, frames: list):
 
 def save_gif(frames: list, path: str):
     import imageio.v2 as imageio
+    if not frames:
+        raise ValueError("no frames to draw: the run ended before the part of it the replay shows")
     # every 50 Hz control step shown for 40 ms is half speed; the last frame holds so the result can be read
     imageio.mimsave(path, frames, duration=[0.04] * (len(frames) - 1) + [1.6], loop=0)
